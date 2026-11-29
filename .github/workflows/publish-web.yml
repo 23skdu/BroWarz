@@ -1,4 +1,4 @@
-name: Deploy Web to GitHub Pages
+name: Publish Web Build
 
 on:
   push:
@@ -16,13 +16,12 @@ concurrency:
 
 jobs:
   build:
-    name: Export web build
+    name: Verify and export web build
     runs-on: ubuntu-24.04
     container:
       image: barichello/godot-ci:4.7.2
-
     steps:
-      - name: Checkout
+      - name: Check out source
         uses: actions/checkout@v6
 
       - name: Install build dependencies
@@ -37,9 +36,10 @@ jobs:
             "$HOME/.local/share/godot/export_templates/4.7.2.stable"
 
       - name: Build web export
-        # The container runs as root, so `git rev-parse` can refuse the
-        # checkout as unsafe; pin the commit from the Actions environment.
         run: make build-web GIT_SHA="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v6
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v5
@@ -53,8 +53,7 @@ jobs:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-
     steps:
-      - name: Deploy
+      - name: Deploy Pages artifact
         id: deployment
         uses: actions/deploy-pages@v5
