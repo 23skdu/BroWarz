@@ -1,5 +1,8 @@
 # BroWarz — Roadmap
 
+This project is released under the [Unlicense](https://unlicense.org).
+
+
 ## Status
 
 **v0.1.4** is the latest published release. All post-v0.1.3 gap-analysis items — including the graphics performance & quality overhaul, Map Editor UX Phases 2–4, combined-arms formations, patrol/guard orders, nuclear early-warning window, in-match chat/surrender, dropped-peer AI takeover, WebRTC ICE configuration, live in-scene replays & victory telemetry, and full command/build hotkey remapping — are shipped and verified in **v0.1.4**.
