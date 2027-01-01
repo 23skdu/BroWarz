@@ -15,6 +15,7 @@ const MatchSaveRef := preload("res://scripts/core/match_save.gd")
 const AiTacticsRef := preload("res://scripts/core/ai_tactics.gd")
 const HudBuilderRef := preload("res://scripts/game/hud_builder.gd")
 const AiTurnRef := preload("res://scripts/game/ai_turn.gd")
+const InputControllerRef := preload("res://scripts/game/input_controller.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -1036,268 +1037,32 @@ func on_building_constructed(b: Node2D) -> void:
 		status_label.text = "Extractor built away from a deposit: no collection bonus or payout."
 
 func _world_mouse_pos(screen_pos: Vector2) -> Vector2:
-	if camera == null:
-		return screen_pos
-	var offset := screen_pos - get_viewport_rect().size * 0.5
-	# Undo the camera transform so orders/placement stay accurate while zoomed.
-	return camera.position + Vector2(offset.x / camera.zoom.x, offset.y / camera.zoom.y)
+	return InputControllerRef.world_mouse_pos(self, screen_pos)
 
 func _unhandled_input(event):
-	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		toggle_pause()
-		return
-	if get_tree().paused:
-		return
-	if event is InputEventKey and event.pressed and event.keycode == KEY_F12:
-		_capture_screenshot()
-		return
-	if event is InputEventMouseButton:
-		var world_pos := _world_mouse_pos(event.position)
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed and camera:
-			camera.zoom = _clamp_camera_zoom(camera.zoom * 1.12)
-			camera.position = _clamp_camera(camera.position)
-			return
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed and camera:
-			camera.zoom = _clamp_camera_zoom(camera.zoom * 0.89)
-			camera.position = _clamp_camera(camera.position)
-			return
-		# Spectators keep camera controls but cannot select, order or place.
-		if GameManager.is_spectator:
-			return
-		if event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed and Input.is_key_pressed(KEY_ALT):
-				_on_minimap_ping(world_pos)
-				return
-			if event.pressed and not pending_build_id.is_empty():
-				var bid := pending_build_id
-				var ctype := "fortify" if Fortification.is_fortification(bid) else "build"
-				if submit_player_command({"type": ctype, "id": bid, "target_x": world_pos.x, "target_y": world_pos.y}):
-					pending_build_id = ""
-				return
-			if event.pressed and not pending_target_action.is_empty():
-				var action := pending_target_action
-				var payload := {"type": action, "target_x": world_pos.x, "target_y": world_pos.y}
-				if action in ["sonar_buoy", "patrol", "guard"]:
-					payload["unit_ids"] = _selected_unit_ids()
-				if action == "patrol":
-					# Shift-click appends another patrol point and keeps
-					# the targeting mode armed for the next click.
-					payload["queue"] = Input.is_key_pressed(KEY_SHIFT)
-				submit_player_command(payload)
-				if not (action == "patrol" and Input.is_key_pressed(KEY_SHIFT)):
-					pending_target_action = ""
-				return
-			if event.pressed:
-				drag_selecting = true
-				drag_start = world_pos
-				drag_current = world_pos
-			else:
-				drag_selecting = false
-				_complete_selection(drag_start, world_pos, Input.is_key_pressed(KEY_SHIFT), event.double_click)
-				queue_redraw()
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			if not pending_build_id.is_empty() or not pending_target_action.is_empty():
-				pending_build_id = ""
-				pending_target_action = ""
-				return
-			if is_instance_valid(selected_building) and selected_building.team == GameManager.local_team:
-				submit_player_command({
-					"type": "rally",
-					"x": selected_building.global_position.x,
-					"y": selected_building.global_position.y,
-					"rally_x": world_pos.x, "rally_y": world_pos.y,
-				})
-			else:
-				# Right-click on a visible enemy is a targeted attack;
-				# anywhere else it is a (formation) move. The attack-move
-				# modifier is the remappable cmd_attack_move hotkey, not a
-				# hardcoded key that collides with camera-left.
-				var clicked_enemy = _unit_at(world_pos)
-				var is_enemy_click := clicked_enemy != null and int(clicked_enemy.team) != GameManager.local_team \
-					and not GameManager.is_allied(GameManager.local_team, int(clicked_enemy.team))
-				if not is_enemy_click:
-					var clicked_bld := _building_at(world_pos)
-					is_enemy_click = clicked_bld != null and int(clicked_bld.team) != GameManager.local_team \
-						and not GameManager.is_allied(GameManager.local_team, int(clicked_bld.team))
-				var sel_ids := _selected_unit_ids()
-				if is_enemy_click and not sel_ids.is_empty():
-					submit_player_command({
-						"type": "attack", "unit_ids": sel_ids,
-						"target_x": world_pos.x, "target_y": world_pos.y,
-					})
-				else:
-					_issue_move_order(world_pos, Input.is_key_pressed(int(SettingsManager.hotkey("cmd_attack_move"))), Input.is_key_pressed(KEY_SHIFT))
-	elif event is InputEventMouseMotion and drag_selecting:
-		drag_current = _world_mouse_pos(event.position)
-		queue_redraw()
-	elif event is InputEventKey and event.pressed and not event.echo:
-		_handle_hotkey(event)
+	InputControllerRef.handle_unhandled(self, event)
 
 func _complete_selection(start_p: Vector2, end_p: Vector2, additive: bool, double_click: bool = false) -> void:
-	if not additive:
-		for u in selected_units:
-			if is_instance_valid(u):
-				u.selected = false
-		selected_units.clear()
-		if is_instance_valid(selected_building):
-			selected_building.selected = false
-		selected_building = null
-
-	if start_p.distance_to(end_p) < 12.0:
-		var clicked = _unit_at(end_p)
-		if clicked and int(clicked.team) == GameManager.local_team:
-			if double_click and clicked.stats:
-				for u in _get_team_units(GameManager.local_team):
-					if u.stats and u.stats.id == clicked.stats.id:
-						u.selected = true
-						if not selected_units.has(u):
-							selected_units.append(u)
-				if camera != null:
-					camera.position = _clamp_camera(clicked.global_position)
-			else:
-				clicked.selected = true
-				if not selected_units.has(clicked):
-					selected_units.append(clicked)
-		else:
-			var bld := _building_at(end_p)
-			if bld and int(bld.team) == GameManager.local_team:
-				selected_building = bld
-				bld.selected = true
-	else:
-		var rect := Rect2(start_p, end_p - start_p).abs()
-		for u in units_container.get_children():
-			if is_instance_valid(u) and not u.is_exploding and int(u.team) == GameManager.local_team and rect.has_point(u.global_position):
-				u.selected = true
-				if not selected_units.has(u):
-					selected_units.append(u)
-	if not selected_units.is_empty():
-		AudioManager.play_bark("select", GameManager.faction_for_team(GameManager.local_team))
+	InputControllerRef.complete_selection(self, start_p, end_p, additive, double_click)
 
 func _issue_move_order(target: Vector2, is_attack_move: bool = true, queued: bool = false) -> void:
-	var ids := _selected_unit_ids()
-	if ids.is_empty():
-		return
-	var cmd := {
-		"type": "move", "team": GameManager.local_team, "unit_ids": ids,
-		"target_x": target.x, "target_y": target.y,
-		"attack_move": is_attack_move,
-		"formation": formation_style,
-		"queue": queued,
-	}
-	if submit_player_command(cmd):
-		AudioManager.play_bark(
-			"attack" if is_attack_move else "move",
-			GameManager.faction_for_team(GameManager.local_team),
-		)
+	InputControllerRef.issue_move_order(self, target, is_attack_move, queued)
 
 func _set_control_group(index: int) -> void:
-	control_groups[index] = selected_units.duplicate()
-	if is_instance_valid(status_label):
-		status_label.text = "Control group %d: %d units" % [index, control_groups[index].size()]
+	InputControllerRef.set_control_group(self, index)
 
 func _recall_control_group(index: int) -> void:
-	if not control_groups.has(index):
-		return
-	for u in selected_units:
-		if is_instance_valid(u):
-			u.selected = false
-	selected_units.clear()
-	var centroid := Vector2.ZERO
-	var count := 0
-	var live_group: Array = []
-	for u in control_groups[index]:
-		if is_instance_valid(u) and not u.is_exploding:
-			u.selected = true
-			selected_units.append(u)
-			live_group.append(u)
-			centroid += u.global_position
-			count += 1
-	control_groups[index] = live_group
-	if count > 0 and camera != null:
-		camera.position = _clamp_camera(centroid / float(count))
+	InputControllerRef.recall_control_group(self, index)
 
 func _handle_hotkey(event: InputEventKey) -> void:
-	if is_instance_valid(chat_input) and chat_input.has_focus():
-		return
-	if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-		toggle_chat_panel()
-		return
-	if GameManager.is_spectator:
-		return
-	if event.keycode >= KEY_0 and event.keycode <= KEY_9 and Input.is_key_pressed(KEY_CTRL):
-		var grp := int(event.keycode - KEY_0)
-		if Input.is_key_pressed(KEY_SHIFT):
-			_recall_control_group(grp)
-		else:
-			_set_control_group(grp)
-		return
-	var kc := int(event.keycode)
-	var matched := true
-	match kc:
-		KEY_1: _player_train_unit("riflebot")
-		KEY_2: _player_train_unit("rocketbot")
-		KEY_3: _player_train_unit("stealthbot")
-		KEY_4: _player_train_unit("mbt")
-		KEY_5: _player_train_unit("aa_vehicle")
-		KEY_6: _player_train_unit("fighter_drone")
-		KEY_7: _player_train_unit("hovercraft")
-		KEY_X: _cancel_selected_building_queue()
-		KEY_F5: quicksave_match()
-		KEY_F9: quickload_match()
-		KEY_DELETE:
-			if is_instance_valid(selected_building):
-				submit_player_command({
-					"type": "demolish",
-					"target_x": selected_building.global_position.x,
-					"target_y": selected_building.global_position.y,
-				})
-		_: matched = false
-	if matched:
-		return
-	if kc == int(SettingsManager.hotkey("cmd_capture")):
-		_enter_target_mode("capture")
-	elif kc == int(SettingsManager.hotkey("cmd_embark")):
-		_player_embark_selected()
-	elif kc == int(SettingsManager.hotkey("cmd_disembark")):
-		_player_disembark_selected()
-	elif kc == int(SettingsManager.hotkey("build_extractor")):
-		_enter_build_mode("extractor")
-	elif kc == int(SettingsManager.hotkey("build_turret")):
-		_enter_build_mode("turret")
-	elif kc == int(SettingsManager.hotkey("build_power")):
-		_enter_build_mode("power_plant")
-	elif kc == int(SettingsManager.hotkey("build_wall")):
-		_enter_build_mode("wall")
-	elif kc == int(SettingsManager.hotkey("build_wire")):
-		_enter_build_mode("barbed_wire")
-	elif kc == int(SettingsManager.hotkey("build_missile_tower")):
-		_enter_build_mode("missile_tower")
-	elif kc == int(SettingsManager.hotkey("cmd_tech")):
-		_player_upgrade_tech()
-	elif kc == int(SettingsManager.hotkey("cmd_research")):
-		_open_research_dialog()
-	elif kc == int(SettingsManager.hotkey("cmd_sonar_buoy")):
-		_enter_target_mode("sonar_buoy")
-	elif kc == int(SettingsManager.hotkey("cmd_laser")):
-		_enter_target_mode("laser")
-	elif kc == int(SettingsManager.hotkey("cmd_nuke")):
-		_enter_target_mode("nuke")
-	elif kc == int(SettingsManager.hotkey("cmd_patrol")):
-		_enter_target_mode("patrol")
-	elif kc == int(SettingsManager.hotkey("cmd_guard")):
-		_enter_target_mode("guard")
-	elif kc == int(SettingsManager.hotkey("cmd_formation")):
-		_cycle_formation_style()
-	elif kc == int(SettingsManager.hotkey("cmd_hold")):
-		var ids := _selected_unit_ids()
-		if not ids.is_empty():
-			submit_player_command({"type": "hold", "unit_ids": ids})
-	elif kc == int(SettingsManager.hotkey("cmd_stop")):
-		var stop_ids := _selected_unit_ids()
-		if not stop_ids.is_empty():
-			submit_player_command({"type": "stop", "unit_ids": stop_ids})
+	InputControllerRef.handle_hotkey(self, event)
 
-## Compact "Oil 50 · Iron 25 · Food 3" rendering of a wallet-cost dict.
+func _enter_build_mode(bid: String) -> void:
+	InputControllerRef.enter_build_mode(self, bid)
+
+func _enter_target_mode(action: String) -> void:
+	InputControllerRef.enter_target_mode(self, action)
+
 func _cost_text(cost: Dictionary) -> String:
 	var names := {Economy.Res.OIL: "Oil", Economy.Res.IRON: "Iron", Economy.Res.GEOTHERMAL: "Geo", Economy.Res.FOOD: "Food"}
 	var parts: Array[String] = []
@@ -1853,18 +1618,6 @@ func _team_population(team: int) -> int:
 				if qs != null:
 					total += int(qs.pop_cost)
 	return total
-
-func _enter_build_mode(bid: String) -> void:
-	pending_target_action = ""
-	pending_build_id = bid
-	if is_instance_valid(status_label):
-		status_label.text = "Place %s: Left-Click map to build, Right-Click to cancel" % bid
-
-func _enter_target_mode(action: String) -> void:
-	pending_build_id = ""
-	pending_target_action = action
-	if is_instance_valid(status_label):
-		status_label.text = "Target %s: Left-Click coordinates, Right-Click to cancel" % action.to_upper()
 
 func _cancel_selected_building_queue() -> void:
 	if is_instance_valid(selected_building) and int(selected_building.team) == GameManager.local_team:
