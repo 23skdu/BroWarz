@@ -26,7 +26,7 @@ Design pillars:
 
 In 2030, nation-states have ceded ground to vertically integrated megacorporations. "BroWarz" are sanctioned corporate conflicts fought over resource claims: oil fields, iron ranges, geothermal vents, and arable land (food). Armies are overwhelmingly robotic — cheap, expendable, and standardized — so a corporation's edge comes from logistics, technology, and map control rather than hero units.
 
-Each match is one engagement over a resource-rich sector. There is no persistent campaign in v1; narrative is delivered through map briefings, corporation flavor, and unit barks. A future campaign mode is out of scope for the playable version.
+Each match is one engagement over a resource-rich sector. Since v0.2.1 a three-mission campaign (see `scripts/core/campaign.gd`) chains engagements with persisted progress; narrative is otherwise delivered through map briefings, corporation flavor, and unit barks.
 
 ## 3. Core Gameplay Loop
 
@@ -361,8 +361,7 @@ The repository now contains a playable single-player skirmish vertical slice and
 
 Outstanding gaps (see `docs/roadmap.md`):
 
-- Campaign/mods and dedicated server authority (deferred beyond v1).
-- Additional polish/performance passes.
+- None tracked: campaign mode, the JSON mod loader (`docs/mods.md`), dedicated-server authority (`docs/dedicated-server.md`), tick-scheduled host-stamped commands, manual WebRTC signaling, timed construction, cost-aware pathing, unit separation, and the fog performance pass all shipped in v0.2.1's deferred-resolution pass.
 
 ## 27. High-Resolution Graphics Plan
 
