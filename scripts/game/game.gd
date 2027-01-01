@@ -28,6 +28,7 @@ const MatchRendererRef := preload("res://scripts/game/match_renderer.gd")
 const MatchEndServiceRef := preload("res://scripts/game/match_end_service.gd")
 const TerrainSetupRef := preload("res://scripts/game/terrain_setup.gd")
 const TeamQueriesRef := preload("res://scripts/game/team_queries.gd")
+const LockstepServiceRef := preload("res://scripts/game/lockstep_service.gd")
 const EconomyServiceRef := preload("res://scripts/game/economy_service.gd")
 const MIN_SPAWN_SEPARATION: int = SpawnServiceRef.MIN_SPAWN_SEPARATION
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
@@ -476,7 +477,8 @@ func _on_bark_subtitle(text: String) -> void:
 var tick_offset: float = 0.0
 
 func _match_tick() -> int:
-	return int((elapsed_time + tick_offset) * 20.0)
+	return LockstepServiceRef.match_tick(self)
+
 
 var _hash_by_tick: Dictionary = {}
 
@@ -487,82 +489,29 @@ var _pending_scheduled: Array = []
 ## Deterministic eel-hazard roll: integer hash of (net_id, tick60).
 ## Pure function of stable inputs — no global RNG, no frame-rate skew.
 func enqueue_scheduled_command(cmd: Dictionary) -> void:
-	var tick: int = int(cmd.get("exec_tick", _match_tick()))
-	_pending_scheduled.append({"exec_tick": tick, "cmd": cmd.duplicate(true)})
-	_pending_scheduled.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["exec_tick"]) < int(b["exec_tick"]))
-	while _pending_scheduled.size() > 256:
-		_pending_scheduled.pop_front()
+	LockstepServiceRef.enqueue_scheduled_command(self, cmd)
+
 
 ## Apply every scheduled command whose tick has arrived, in tick order.
 func _step_scheduled_commands() -> void:
-	var now: int = _match_tick()
-	while not _pending_scheduled.is_empty() and int(_pending_scheduled[0]["exec_tick"]) <= now:
-		var entry: Dictionary = _pending_scheduled.pop_front()
-		apply_command(entry["cmd"])
+	LockstepServiceRef.step_scheduled_commands(self)
+
 
 func record_state_hash(tick: int, value: int) -> void:
-	_hash_by_tick[tick] = value
-	while _hash_by_tick.size() > 600:
-		var oldest: int = _hash_by_tick.keys().min()
-		_hash_by_tick.erase(oldest)
+	LockstepServiceRef.record_state_hash(self, tick, value)
+
 
 func compute_match_checksum() -> int:
-	var gs := GameState.new()
-	gs.tick = _match_tick()
-	for pid in _economy_team_ids():
-		gs.resources[pid] = ResourceManager.get_wallet(pid).duplicate()
-	var unit_records: Array = []
-	for u in units_container.get_children():
-		if is_instance_valid(u) and not u.is_exploding and u.stats != null:
-			unit_records.append({
-				"net_id": int(u.net_id), "id": u.stats.id, "team": int(u.team),
-				"x": roundi(u.global_position.x), "y": roundi(u.global_position.y),
-				"hp": int(u.hp), "faction": int(u.faction),
-				"cooling": bool(u.attack_timer > 0.0),
-			})
-	unit_records.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["net_id"]) < int(b["net_id"]))
-	gs.units = unit_records
-	var bld_records: Array = []
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and b.stats != null:
-			bld_records.append({
-				"id": b.stats.id, "team": int(b.team),
-				"x": roundi(b.global_position.x), "y": roundi(b.global_position.y),
-				"hp": int(b.hp),
-				"queue_size": int(b.production_queue.size()) if "production_queue" in b else 0,
-				"constructing": bool(b.get("constructing")) if "constructing" in b else false,
-				"has_rally": bool(b.has_rally) if "has_rally" in b else false,
-			})
-	bld_records.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if int(a["x"]) != int(b["x"]):
-			return int(a["x"]) < int(b["x"])
-		return int(a["y"]) < int(b["y"])
-	)
-	gs.buildings = bld_records
-	return gs.checksum()
+	return LockstepServiceRef.compute_match_checksum(self)
+
 
 func _on_remote_state_hash(peer_id: int, remote_hash: int, tick: int = -1) -> void:
-	var local_hash := compute_match_checksum()
-	last_state_checksum = local_hash
-	var expected: int = local_hash
-	if tick >= 0:
-		if not _hash_by_tick.has(tick):
-			# Stale/future tick we never recorded: comparing against the
-			# present state would be meaningless, so ignore this sample.
-			_refresh_lockstep_status(local_hash)
-			return
-		expected = int(_hash_by_tick[tick])
-	if remote_hash != expected:
-		desync_count += 1
-		if is_instance_valid(status_label):
-			status_label.text = "Desync warning vs peer %d (local 0x%X != remote 0x%X)" % [
-				peer_id, expected, remote_hash,
-			]
-	_refresh_lockstep_status(local_hash)
+	LockstepServiceRef.on_remote_state_hash(self, peer_id, remote_hash, tick)
+
 
 func _refresh_lockstep_status(local_hash: int) -> void:
-	if is_instance_valid(lockstep_dialog):
-		lockstep_dialog.refresh_live_status(local_hash, desync_count)
+	LockstepServiceRef.refresh_lockstep_status(self, local_hash)
+
 
 func _on_research_selected(node_id: String) -> void:
 	if not submit_player_command({"type": "tech", "id": node_id}):
