@@ -133,8 +133,15 @@ func _ready() -> void:
 ## step objectives while this is set. Cleared by any non-tutorial start.
 var tutorial_mode: bool = false
 
-func start_single_player(difficulty: int = 1, map: MapData = null, p_faction: int = 0, e_faction: int = 1, map_type_value: int = 2, tutorial: bool = false) -> void:
+## Campaign mission state (menu "Campaign"): campaign_mode is true only
+## for campaign starts; campaign_mission indexes Campaign.missions().
+var campaign_mode: bool = false
+var campaign_mission: int = -1
+
+func start_single_player(difficulty: int = 1, map: MapData = null, p_faction: int = 0, e_faction: int = 1, map_type_value: int = 2, tutorial: bool = false, campaign_index: int = -1) -> void:
 	tutorial_mode = tutorial
+	campaign_mode = campaign_index >= 0
+	campaign_mission = campaign_index
 	begin_net_session()
 	match_seed = 1337
 	match_mode = Mode.SINGLE_PLAYER
@@ -166,6 +173,8 @@ func start_spectator(
 	faction_b: int = 1, map_type_value: int = 2,
 ) -> void:
 	tutorial_mode = false
+	campaign_mode = false
+	campaign_mission = -1
 	begin_net_session()
 	match_seed = 1337
 	match_mode = Mode.SPECTATOR

@@ -1479,6 +1479,48 @@ func test_manual_webrtc_signaling_queue_and_validation():
 	assert_true(String(lobby_ui.ice_diag_label.text).contains("Manual"))
 	NetworkManager.leave()
 
+func _new_campaign_game(mission_idx: int) -> Node2D:
+	var mission: Dictionary = Campaign.mission_at(mission_idx)
+	GameManager.start_single_player(int(mission.get("difficulty", 1)), null, 0, int(mission.get("ai_faction", 1)), int(mission.get("map_type", 2)), false, mission_idx)
+	var game: Node2D = GAME_SCENE.instantiate()
+	add_child_autofree(game)
+	NetworkManager.attach_game(null)
+	return game
+
+func test_campaign_survive_and_eliminate_objectives():
+	var progress_before: int = SettingsManager.campaign_progress()
+	# Mission 2 (survive 240s): not won early, won after the timer.
+	var game2 := _new_campaign_game(1)
+	assert_eq(GameManager.campaign_mission, 1)
+	game2.elapsed_time = 239.0
+	game2._check_win()
+	assert_false(game2.match_over)
+	game2.elapsed_time = 241.0
+	game2._check_win()
+	assert_true(game2.match_over)
+	var result_label: Label = game2.victory_panel.get_node("VBoxContainer/ResultLabel")
+	assert_true(String(result_label.text).contains("MISSION COMPLETE"))
+	assert_true(game2.campaign_next_btn.visible)
+	assert_eq(SettingsManager.campaign_progress(), 2)
+	# Mission 1 (eliminate): destroying enemy production wins the mission.
+	var game1 := _new_campaign_game(0)
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and int(b.team) == 1 and b.stats != null and String(b.stats.id) == "hq":
+			b.free()
+	game1._check_win()
+	assert_true(game1.match_over)
+	assert_true(String((game1.victory_panel.get_node("VBoxContainer/ResultLabel") as Label).text).contains("MISSION COMPLETE"))
+	# Menu exposes the campaign entry with the next mission labelled.
+	var menu = MAIN_MENU_SCENE.instantiate()
+	add_child_autofree(menu)
+	var btn: Button = menu.get_node_or_null("MenuPanel/Margin/VBox/Columns/PlayColumn/CampaignButton")
+	assert_not_null(btn)
+	assert_true(String(btn.text).contains("Campaign"))
+	# Restore persisted progress and clear campaign state for later tests.
+	SettingsManager.set_setting("campaign_progress", progress_before)
+	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
+	assert_false(GameManager.campaign_mode)
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

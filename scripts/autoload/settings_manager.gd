@@ -40,6 +40,7 @@ const DEFAULT_SETTINGS := {
 	"hotkey_build_wire": KEY_G,
 	"hotkey_build_missile_tower": KEY_M,
 	"recent_maps": [],
+	"campaign_progress": 0,
 	"webrtc_stun_url": "stun:stun.l.google.com:19302",
 	"webrtc_turn_url": "",
 }
@@ -148,6 +149,9 @@ func webrtc_turn_url() -> String:
 func colorblind_palette() -> String:
 	var palette := String(settings.get("colorblind", "none"))
 	return palette if palette in COLORBLIND_PALETTES else "none"
+
+func campaign_progress() -> int:
+	return clampi(int(settings.get("campaign_progress", 0)), 0, 99)
 
 func subtitles_enabled() -> bool:
 	return bool(settings.get("subtitles", true))

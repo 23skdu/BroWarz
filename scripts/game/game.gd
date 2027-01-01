@@ -6,6 +6,7 @@ const BuildingInspectorRef := preload("res://scripts/ui/building_inspector.gd")
 const UnitInspectorRef := preload("res://scripts/ui/unit_inspector.gd")
 const TutorialRef := preload("res://scripts/core/tutorial.gd")
 const CameraBoundsRef := preload("res://scripts/core/camera_bounds.gd")
+const CampaignRef := preload("res://scripts/core/campaign.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -59,6 +60,8 @@ var building_inspector: BuildingInspectorRef = null
 var unit_inspector: UnitInspectorRef = null
 var tutorial_label: Label = null
 var tutorial_flags: Dictionary = {}
+var campaign_next_btn: Button = null
+var _campaign_won_end: bool = false
 var lockstep_dialog: LockstepDialogRef = null
 var bark_subtitle_label: Label = null
 var bark_subtitle_timer: float = 0.0
@@ -853,6 +856,9 @@ func _build_victory_panel() -> void:
 	vbox.add_child(telemetry)
 	_add_cmd_button(vbox, "Save Replay", func(): save_replay())
 	_add_cmd_button(vbox, "Watch Replay", func(): _open_replay_viewer())
+	campaign_next_btn = _add_cmd_button(vbox, "Next Mission", func(): _on_next_campaign_mission())
+	campaign_next_btn.name = "NextMissionButton"
+	campaign_next_btn.visible = false
 	_add_cmd_button(vbox, "Main Menu", func():
 		resume_game()
 		SceneManager.goto_scene("res://scenes/main_menu.tscn")
@@ -4767,8 +4773,53 @@ func _show_match_end(title: String, detail: String) -> void:
 		if telemetry is Label:
 			(telemetry as Label).text = _format_match_telemetry()
 		victory_panel.visible = true
+	if is_instance_valid(campaign_next_btn):
+		var show_next := false
+		if GameManager.campaign_mode and _campaign_won_end:
+			var next_mission: Dictionary = CampaignRef.mission_at(GameManager.campaign_mission + 1)
+			if not next_mission.is_empty():
+				campaign_next_btn.text = "Next Mission: %s" % String(next_mission.get("title", ""))
+				show_next = true
+		campaign_next_btn.visible = show_next
 	if is_instance_valid(status_label):
 		status_label.text = "%s | %s" % [title, detail]
+
+## Campaign mission end: objective decided in _check_win. Wins persist
+## progress (SettingsManager) so the menu resumes at the next mission.
+func _campaign_end(won: bool, mission: Dictionary) -> void:
+	_campaign_won_end = won
+	var local_team: int = GameManager.local_team
+	var title := "MISSION COMPLETE — %s" % String(mission.get("title", ""))
+	if not won:
+		title = "MISSION FAILED — %s" % String(mission.get("title", ""))
+	var score := _team_score(local_team)
+	var detail := "%s | Score %d | Duration %.1fs" % [
+		String(mission.get("briefing", "")), int(score["total"]), elapsed_time,
+	]
+	_show_match_end(title, detail)
+	if not GameManager.is_spectator:
+		AudioManager.play_bark("victory" if won else "defeat", GameManager.faction_for_team(local_team))
+	match_over = true
+	if won:
+		var completed: int = maxi(SettingsManager.campaign_progress(), GameManager.campaign_mission + 1)
+		SettingsManager.set_setting("campaign_progress", completed)
+	GameManager.end_match(local_team if won else 1)
+
+func _on_next_campaign_mission() -> void:
+	var next_idx: int = GameManager.campaign_mission + 1
+	var mission: Dictionary = CampaignRef.mission_at(next_idx)
+	if mission.is_empty():
+		return
+	NetworkManager.leave()
+	resume_game()
+	GameManager.start_single_player(
+		int(mission.get("difficulty", 1)), null,
+		clampi(GameManager.player_faction, 0, 3),
+		clampi(int(mission.get("ai_faction", 1)), 0, 7),
+		clampi(int(mission.get("map_type", 2)), 0, 3),
+		false, next_idx,
+	)
+	SceneManager.goto_scene("res://scenes/game.tscn")
 
 func _check_win():
 	if match_over:
@@ -4788,6 +4839,29 @@ func _check_win():
 	for b in get_tree().get_nodes_in_group("buildings"):
 		if is_instance_valid(b) and not b.is_exploding and b.stats and production_ids.has(b.stats.id) and _is_constructed(b):
 			alive_sides[_alliance_side_key(int(b.team))] = true
+	if GameManager.campaign_mode:
+		var mission: Dictionary = CampaignRef.mission_at(GameManager.campaign_mission)
+		if not mission.is_empty():
+			var local_team: int = GameManager.local_team
+			var local_side := _alliance_side_key(local_team)
+			var local_alive: bool = alive_sides.has(local_side)
+			var enemy_alive := false
+			for side_key in alive_sides.keys():
+				if str(side_key) != local_side:
+					enemy_alive = true
+			var enemy_team := 1 if local_team == 0 else 0
+			var enemy_stats: Dictionary = match_stats.get(enemy_team, {})
+			var campaign_state := {
+				"player_won": local_alive and not enemy_alive,
+				"local_alive": local_alive,
+				"elapsed": elapsed_time,
+				"enemy_buildings_lost": int(enemy_stats.get("buildings_lost", 0)),
+			}
+			if CampaignRef.objective_met(mission, campaign_state):
+				_campaign_end(true, mission)
+			elif not local_alive:
+				_campaign_end(false, mission)
+			return
 	if alive_sides.size() == 1 and all_sides.size() > 1:
 		var winning_side: String = alive_sides.keys()[0]
 		var members := _side_members(winning_side)

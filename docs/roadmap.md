@@ -94,7 +94,7 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **D6. Fog/LOS performance:** per-turn team-fog caching shared across the AI-turn visibility callers.
 - [x] **D7. Tick-scheduled network commands:** host stamps `exec_tick = host tick + input delay`; every peer applies commands from a pending queue drained in `_process` (SP unchanged), with the sanitizer preserving the stamp.
 - [x] **D8. WebRTC manual signaling:** `webrtc_manual` transport with copy/paste SDP/ICE exchange over the lobby UI (2-peer mesh), reusing the existing poll/promote/fallback path.
-- [ ] **D9. Campaign mode:** 3-mission campaign (core module + menu entry + Next Mission flow + persisted progress).
+- [x] **D9. Campaign mode:** 3-mission campaign (core module + menu entry + Next Mission flow + persisted progress).
 - [ ] **D10. Mod loader:** validated JSON unit-stat overrides from `user://mods/*.json` applied at boot.
 - [ ] **D11. Dedicated server:** `--dedicated --port N` headless host that lobbies, auto-starts, and relays without holding a player seat.
 

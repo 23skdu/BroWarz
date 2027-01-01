@@ -2,6 +2,7 @@
 extends Control
 
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
+const CampaignRef := preload("res://scripts/core/campaign.gd")
 const MAP_OPTIONS := ["Desert", "Island Chain", "Forest", "Custom Map (.bwm)"]
 
 const PLAY_COLUMN := "MenuPanel/Margin/VBox/Columns/PlayColumn"
@@ -33,6 +34,7 @@ var selected_map_type: int = 2  # 0 Desert, 1 Island Chain, 2 Forest, 3 Custom M
 var custom_map_path: String = "user://custom_map.bwm"
 var custom_map_picker: OptionButton = null
 var faction_blurb_label: Label = null
+var campaign_btn: Button = null
 
 func _ready():
 	SettingsManager.apply_to_scene()
@@ -54,6 +56,9 @@ func _ready():
 	if is_instance_valid(skirmish_btn):
 		play_column.move_child(tutorial_btn, skirmish_btn.get_index() + 1)
 	tutorial_btn.pressed.connect(_on_tutorial)
+	campaign_btn = _ensure_menu_button("CampaignButton", "Campaign", play_column)
+	play_column.move_child(campaign_btn, tutorial_btn.get_index() + 1)
+	campaign_btn.pressed.connect(_on_campaign)
 	if is_instance_valid(faction_btn):
 		faction_blurb_label = Label.new()
 		faction_blurb_label.name = "FactionBlurbLabel"
@@ -162,6 +167,13 @@ func _refresh_labels() -> void:
 		map_btn.text = "Map: %s" % MAP_OPTIONS[selected_map_type % MAP_OPTIONS.size()]
 	if is_instance_valid(soundtrack_btn):
 		soundtrack_btn.text = "Soundtrack: %s" % AudioManager.soundtrack_label(AudioManager.soundtrack)
+	if is_instance_valid(campaign_btn):
+		var completed: int = SettingsManager.campaign_progress()
+		var next_idx: int = CampaignRef.next_mission_index(completed)
+		if next_idx < 0:
+			campaign_btn.text = "Campaign: Complete! (replay M1)"
+		else:
+			campaign_btn.text = "Campaign M%d: %s" % [next_idx + 1, String(CampaignRef.mission_at(next_idx).get("title", ""))]
 
 func _on_cycle_difficulty() -> void:
 	selected_difficulty = (selected_difficulty + 1) % 3
@@ -230,6 +242,32 @@ func _on_tutorial() -> void:
 	var ai_fac := clampi(selected_spectator_faction, 0, 7)
 	GameManager.start_single_player(AI.Difficulty.EASY, loaded["map"], human_fac, ai_fac, selected_map_type, true)
 	status.text = "Starting Tutorial vs %s (Easy AI)..." % Faction.name_of(ai_fac)
+	_start_game()
+
+## Campaign entry: resumes at the first uncompleted mission (persisted
+## in SettingsManager.campaign_progress); a finished campaign replays M1.
+func _on_campaign() -> void:
+	NetworkManager.leave()
+	var idx: int = CampaignRef.next_mission_index(SettingsManager.campaign_progress())
+	var replaying := false
+	if idx < 0:
+		idx = 0
+		replaying = true
+	var mission: Dictionary = CampaignRef.mission_at(idx)
+	if mission.is_empty():
+		return
+	var human_fac := clampi(selected_faction, 0, 3)
+	GameManager.start_single_player(
+		int(mission.get("difficulty", 1)), null, human_fac,
+		clampi(int(mission.get("ai_faction", 1)), 0, 7),
+		clampi(int(mission.get("map_type", 2)), 0, 3),
+		false, idx,
+	)
+	status.text = "Campaign M%d: %s%s — %s" % [
+		idx + 1, String(mission.get("title", "")),
+		" (replay)" if replaying else "",
+		String(mission.get("briefing", "")),
+	]
 	_start_game()
 
 func _on_spectator() -> void:
