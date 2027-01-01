@@ -24,6 +24,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `dedicated_args.gd` — Pure `--dedicated/--port/--players` CLI parsing for the headless server.
 - `economy.gd` — Resource keys and wallet helpers for affordability, spending, grants, income accrual, and population caps.
 - `emp.gd` — Armor-adjusted EMP disable duration and active-timer state.
+- `fort_registry.gd` — Sapper fortification movement-block registry (register/unregister/blocked/nearest-free) over the shared blocks dictionary.
 - `faction.gd` — Corporation identities, colors, colorblind/mirror variants, modifiers, and effective unit stats.
 - `fog_of_war.gd` — Per-tile explored/visible arrays with radius visibility marking and line-of-sight checks.
 - `formation.gd` — Grid offset positions for arranging a group of units.

@@ -1,9 +1,8 @@
-# gdlint: disable = max-public-methods
-# Legacy god-object exemption (see gdlintrc).
 # scripts/game/unit.gd
 extends CharacterBody2D
 
 const UnitActionsRef := preload("res://scripts/game/unit_actions.gd")
+const FortRegistryRef := preload("res://scripts/core/fort_registry.gd")
 
 var stats: UnitStats
 var team: int = 0
@@ -784,9 +783,9 @@ func _goal_avoiding_fortifications(pos: Vector2) -> Vector2:
 		return pos
 	var tx := clampi(int(pos.x / 16.0), 0, GameManager.current_map.width - 1)
 	var ty := clampi(int(pos.y / 16.0), 0, GameManager.current_map.height - 1)
-	if not GameManager.is_tile_blocked(tx, ty, stats.unit_class):
+	if not FortRegistryRef.is_blocked(GameManager.fort_blocks, tx, ty, stats.unit_class):
 		return pos
-	var free := GameManager.nearest_free_tile(tx, ty, stats.unit_class)
+	var free := FortRegistryRef.nearest_free(GameManager.fort_blocks, GameManager.current_map, tx, ty, stats.unit_class)
 	return Vector2(free.x * 16.0 + 8.0, free.y * 16.0 + 8.0)
 
 func _build_hex_path(goal_world: Vector2) -> void:
@@ -806,7 +805,7 @@ func _build_hex_path(goal_world: Vector2) -> void:
 		if not GameManager.current_map.in_bounds(tx, ty):
 			return false
 		# Sapper fortifications are hard terrain for ground units.
-		if GameManager.is_tile_blocked(tx, ty, uclass):
+		if FortRegistryRef.is_blocked(GameManager.fort_blocks, tx, ty, uclass):
 			return false
 		return MapData.is_passable(GameManager.current_map.get_terrain(tx, ty), uclass, heavy)
 	# Terrain-weighted A*: roads/bridges (0.8) are preferred over swamp/
@@ -824,7 +823,7 @@ func _build_hex_path(goal_world: Vector2) -> void:
 		# sea): retarget the nearest standable tile and retry once.
 		var gtx := clampi(int(goal_world.x / 16.0), 0, GameManager.current_map.width - 1)
 		var gty := clampi(int(goal_world.y / 16.0), 0, GameManager.current_map.height - 1)
-		var free_tile := GameManager.nearest_free_tile(gtx, gty, uclass)
+		var free_tile := FortRegistryRef.nearest_free(GameManager.fort_blocks, GameManager.current_map, gtx, gty, uclass)
 		if free_tile != Vector2i(gtx, gty) or not MapData.is_passable(GameManager.current_map.get_terrain(gtx, gty), uclass, heavy):
 			var free_hex := hex_grid.world_to_hex(Vector2(float(free_tile.x) * 16.0 + 8.0, float(free_tile.y) * 16.0 + 8.0))
 			if passable.call(free_hex):
@@ -847,8 +846,6 @@ func stop_command() -> void:
 	focus_target = null
 	velocity = Vector2.ZERO
 
-func trigger_eels() -> void:
-	eel_timer = 5.0
 
 func take_damage(amount: float) -> void:
 	if is_exploding or amount <= 0.0:

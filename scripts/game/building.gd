@@ -1,6 +1,8 @@
 # scripts/game/building.gd
 extends StaticBody2D
 
+const FortRegistryRef := preload("res://scripts/core/fort_registry.gd")
+
 var stats: BuildingStats
 var team: int = 0
 var hp: int = 500
@@ -262,7 +264,7 @@ func _trigger_destruction() -> void:
 		sprite.visible = false
 	if hp_bar:
 		hp_bar.visible = false
-	GameManager.unregister_fort_block(self)
+	FortRegistryRef.unregister(GameManager.fort_blocks, self)
 	var game_root := _game_root()
 	if game_root != null and game_root.has_method("on_building_destroyed"):
 		game_root.on_building_destroyed(self)

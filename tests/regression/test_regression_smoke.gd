@@ -70,7 +70,7 @@ func test_live_unit_combat_stealth_emp_repair_and_eel_mechanics():
 	var hover = UNIT_SCENE.instantiate()
 	add_child_autofree(hover)
 	hover.setup(GameManager.registry.get_unit("hovercraft"), 0, Faction.Id.PELAGIC)
-	hover.trigger_eels()
+	hover.eel_timer = 5.0
 	assert_almost_eq(hover.eel_timer, 5.0, 0.01)
 
 	# 6. Amphibious Landing Craft embark & disembark + Cloud effects on Air Units

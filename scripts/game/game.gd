@@ -15,6 +15,7 @@ const MatchSaveRef := preload("res://scripts/core/match_save.gd")
 const AiTacticsRef := preload("res://scripts/core/ai_tactics.gd")
 const HudBuilderRef := preload("res://scripts/game/hud_builder.gd")
 const AiTurnRef := preload("res://scripts/game/ai_turn.gd")
+const FortRegistryRef := preload("res://scripts/core/fort_registry.gd")
 const InputControllerRef := preload("res://scripts/game/input_controller.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
@@ -1001,7 +1002,7 @@ func _spawn_building_by_id(bid: String, pos: Vector2, team: int, constructing: b
 		b.construction_start = elapsed_time
 	else:
 		# Fortification blocks only register once the structure stands.
-		GameManager.register_fort_block(b)
+		FortRegistryRef.register(GameManager.fort_blocks, b)
 	if _stats_recording:
 		record_match_stat(team, "buildings_built", 1)
 	return b
@@ -1031,7 +1032,7 @@ func on_building_constructed(b: Node2D) -> void:
 	if not is_instance_valid(b):
 		return
 	_apply_building_bonus(b, true)
-	GameManager.register_fort_block(b)
+	FortRegistryRef.register(GameManager.fort_blocks, b)
 	if b.stats != null and b.stats.id == "extractor" and not building_bonuses.has(b.get_instance_id()) \
 			and int(b.team) == GameManager.local_team and is_instance_valid(status_label):
 		status_label.text = "Extractor built away from a deposit: no collection bonus or payout."
@@ -2815,7 +2816,7 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 	for u in units_container.get_children():
 		u.queue_free()
 	for b in get_tree().get_nodes_in_group("buildings"):
-		GameManager.unregister_fort_block(b)
+		FortRegistryRef.unregister(GameManager.fort_blocks, b)
 		b.queue_free()
 	occupied_tiles.clear()
 	GameManager.fort_blocks.clear()
@@ -2911,7 +2912,7 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 			var saved_elapsed := float(rec.get("construction_elapsed", 0.0))
 			b.construction_start = float(sg.settings.get("elapsed_time", elapsed_time)) - saved_elapsed
 			# Fortification blocks re-register on completion, not while building.
-			GameManager.unregister_fort_block(b)
+			FortRegistryRef.unregister(GameManager.fort_blocks, b)
 		b.rally_point = Vector2(float(rec.get("rally_x", pos.x)), float(rec.get("rally_y", pos.y)))
 		b.has_rally = bool(rec.get("has_rally", false))
 		if b.has_method("_refresh_queue_label"):
@@ -3050,7 +3051,7 @@ func _process(delta):
 	for u in units_container.get_children():
 		if is_instance_valid(u) and not u.is_exploding and u.stats and u.stats.id == "hovercraft":
 			if u.eel_timer <= 0.0 and _eel_roll(int(u.net_id), int(elapsed_time * 60.0)):
-				u.trigger_eels()
+				u.eel_timer = 5.0
 				if is_instance_valid(status_label):
 					status_label.text = "My Hovercraft is full of eels!"
 				AudioManager.play_bark("eel_hazard", GameManager.faction_for_team(int(u.team)))

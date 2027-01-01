@@ -20,8 +20,8 @@ comparison-with-itself: null
 constant-name: _?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*
 # Structural rules (max-file-lines, max-public-methods) are enforced for
 # every file EXCEPT legacy god-objects carrying a top-of-file
-# "# gdlint: disable = ..." comment (game.gd, network_manager.gd,
-# unit.gd and game_manager.gd). New files get no exemption; extractions
+# "# gdlint: disable = ..." comment (game.gd and network_manager.gd).
+# New files get no exemption; extractions
 # that bring a file under the limits must drop its exemption in the
 # same commit.
 disable: [class-definitions-order, unused-argument]
