@@ -32,6 +32,7 @@ var selected_spectator_faction: int = Faction.Id.VANGUARD
 var selected_map_type: int = 2  # 0 Desert, 1 Island Chain, 2 Forest, 3 Custom Map
 var custom_map_path: String = "user://custom_map.bwm"
 var custom_map_picker: OptionButton = null
+var faction_blurb_label: Label = null
 
 func _ready():
 	SettingsManager.apply_to_scene()
@@ -49,6 +50,17 @@ func _ready():
 	spectator_faction_btn = _ensure_menu_button("SpectatorFactionButton", "AI Opponent / Side B: Vanguard", options_column)
 	if is_instance_valid(spectator_side_a_btn):
 		options_column.move_child(spectator_faction_btn, spectator_side_a_btn.get_index() + 1)
+	var tutorial_btn := _ensure_menu_button("TutorialButton", "Tutorial Match (guided, Easy AI)", play_column)
+	if is_instance_valid(skirmish_btn):
+		play_column.move_child(tutorial_btn, skirmish_btn.get_index() + 1)
+	tutorial_btn.pressed.connect(_on_tutorial)
+	if is_instance_valid(faction_btn):
+		faction_blurb_label = Label.new()
+		faction_blurb_label.name = "FactionBlurbLabel"
+		faction_blurb_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		faction_blurb_label.custom_minimum_size = Vector2(280, 0)
+		options_column.add_child(faction_blurb_label)
+		options_column.move_child(faction_blurb_label, faction_btn.get_index() + 1)
 	spectator_btn.pressed.connect(_on_spectator)
 	spectator_side_a_btn.pressed.connect(_on_cycle_spectator_side_a_faction)
 	spectator_faction_btn.pressed.connect(_on_cycle_spectator_faction)
@@ -134,6 +146,14 @@ func _refresh_labels() -> void:
 		difficulty_btn.text = "AI Difficulty: %s" % AI.difficulty_name(selected_difficulty)
 	if is_instance_valid(faction_btn):
 		faction_btn.text = "Your Corp: %s" % Faction.name_of(selected_faction)
+	if is_instance_valid(faction_blurb_label):
+		var pc: Dictionary = Faction.pros_cons(selected_faction)
+		var parts: Array[String] = []
+		for pro in pc.get("pros", []):
+			parts.append("+ %s" % String(pro))
+		for con in pc.get("cons", []):
+			parts.append("− %s" % String(con))
+		faction_blurb_label.text = " · ".join(parts)
 	if is_instance_valid(spectator_side_a_btn):
 		spectator_side_a_btn.text = "Spectator AI Side A: %s" % Faction.name_of(selected_spectator_side_a)
 	if is_instance_valid(spectator_faction_btn):
@@ -197,6 +217,19 @@ func _on_skirmish() -> void:
 	status.text = "Starting Single Player vs %s (%s AI)..." % [
 		Faction.name_of(ai_fac), AI.difficulty_name(selected_difficulty),
 	]
+	_start_game()
+
+## Guided onboarding match: Easy AI opponent plus the in-game objective
+## label (see Tutorial core module). Uses the menu's faction/map picks.
+func _on_tutorial() -> void:
+	NetworkManager.leave()
+	var loaded := _load_selected_map()
+	if not bool(loaded["ok"]):
+		return
+	var human_fac := clampi(selected_faction, 0, 3)
+	var ai_fac := clampi(selected_spectator_faction, 0, 7)
+	GameManager.start_single_player(AI.Difficulty.EASY, loaded["map"], human_fac, ai_fac, selected_map_type, true)
+	status.text = "Starting Tutorial vs %s (Easy AI)..." % Faction.name_of(ai_fac)
 	_start_game()
 
 func _on_spectator() -> void:

@@ -218,6 +218,15 @@ func _rebuild_train_buttons(building_id: String) -> void:
 		var btn := Button.new()
 		btn.name = "InspectTrain_%s" % uid
 		btn.text = s.display_name if s != null else uid
+		if s != null:
+			var cost_parts: Array[String] = []
+			for entry in [["Oil", int(s.cost_oil)], ["Iron", int(s.cost_iron)], ["Geo", int(s.cost_geo)], ["Food", int(s.cost_food)]]:
+				if int(entry[1]) > 0:
+					cost_parts.append("%s %d" % [String(entry[0]), int(entry[1])])
+			btn.tooltip_text = "%s\nCost: %s\nHP %d · Dmg %d · Range %.0f" % [
+				s.display_name, " · ".join(cost_parts) if not cost_parts.is_empty() else "Free",
+				int(s.hp), int(s.base_damage), float(s.range_px),
+			]
 		var chosen := uid
 		btn.pressed.connect(func(): train_requested.emit(chosen))
 		train_grid.add_child(btn)

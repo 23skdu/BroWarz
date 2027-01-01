@@ -1145,6 +1145,66 @@ func test_save_restores_orders_hold_patrol_queue_fog_and_net_ids():
 	assert_gt(int(fresh.net_id), maxi(patroller_id, maxi(holder_id, queued_id)))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
+func test_tutorial_objectives_unit_inspector_and_tooltips():
+	GameManager.start_single_player(AI.Difficulty.EASY, null, 0, 1, 2, true)
+	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	add_child_autofree(game)
+	NetworkManager.attach_game(null)
+	assert_true(GameManager.tutorial_mode)
+	assert_not_null(game.tutorial_label)
+	assert_true(game.tutorial_label.visible)
+	assert_true(String(game.tutorial_label.text).contains("Select your squad"))
+	# Selecting a unit latches step 1 and advances the objective.
+	var unit: Node2D = game._get_team_units(0)[0]
+	unit.selected = true
+	game.selected_units = [unit]
+	game._update_hud()
+	assert_true(String(game.tutorial_label.text).contains("Train a unit"))
+	# Unit inspector mirrors the selection with stats and stance buttons.
+	assert_not_null(game.unit_inspector)
+	assert_true(game.unit_inspector.visible)
+	assert_eq(game.unit_inspector.name_label.text, unit.stats.display_name)
+	assert_true(String(game.unit_inspector.stats_label.text).contains("Damage"))
+	assert_true(String(game.unit_inspector.hp_label.text).contains("HP"))
+	game.unit_inspector.stance_requested.emit("hold")
+	assert_true(bool(unit.hold_position), "inspector Hold stance must route through commands")
+	game.unit_inspector.stance_requested.emit("stop")
+	assert_false(bool(unit.hold_position))
+	# Palette and command-bar buttons carry cost tooltips.
+	var palette_btn: Button = game.ui.get_node("FullPaletteScroll/FullPalette/Train_riflebot")
+	assert_not_null(palette_btn)
+	assert_true(palette_btn.tooltip_text.contains("Iron"))
+	var bar: Node = game.ui.get_node("CommandBar")
+	assert_gt(bar.get_child_count(), 0)
+	assert_true(String((bar.get_child(0) as Button).tooltip_text).contains("Riflebot"))
+	# Latch remaining steps: trained (stat), built (live count), attack (command).
+	game.record_match_stat(0, "units_trained", 1)
+	var atk_dest: Vector2 = unit.global_position + Vector2(160, 0)
+	assert_true(game.apply_command({
+		"type": "move", "team": 0, "unit_ids": [unit.net_id],
+		"target_x": atk_dest.x, "target_y": atk_dest.y, "attack_move": true,
+	}))
+	var hq: Node2D = game._find_team_hq(0)
+	game._spawn_building_by_id("turret", hq.global_position + Vector2(96, 96), 0)
+	game._update_hud()
+	assert_true(String(game.tutorial_label.text).contains("Tutorial complete"))
+	# Non-tutorial starts clear the mode again.
+	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
+	assert_false(GameManager.tutorial_mode)
+
+func test_main_menu_tutorial_button_and_faction_blurb():
+	var menu = preload("res://scenes/main_menu.tscn").instantiate()
+	add_child_autofree(menu)
+	var btn: Button = menu.get_node_or_null("MenuPanel/Margin/VBox/Columns/PlayColumn/TutorialButton")
+	assert_not_null(btn)
+	assert_true(btn.is_connected("pressed", Callable(menu, "_on_tutorial")))
+	var blurb: Label = menu.get_node_or_null("MenuPanel/Margin/VBox/Columns/OptionsColumn/FactionBlurbLabel")
+	assert_not_null(blurb)
+	assert_true(String(blurb.text).contains("+"))
+	var before: String = blurb.text
+	menu._on_cycle_faction()
+	assert_ne(String(blurb.text), before)
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

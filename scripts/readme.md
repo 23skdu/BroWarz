@@ -50,6 +50,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `strategic.gd` — Nuke fallout radius, orbital laser damage, and fallout-creation checks.
 - `tech.gd` — Research tree with prerequisites, unlock state, affordability, and available-node queries.
 - `terrain_generator.gd` — Seeded desert, island, and forest `MapData` generator.
+- `tutorial.gd` — Pure guided-tutorial step catalog and flag-based progress evaluation (select → train → build → attack-move).
 - `unit_registry.gd` — Default unit/building stats and queries for transport, worker, builder, producer, scout and sonar capabilities.
 - `unit_stats.gd` — Resource defining unit identity, HP, speed, armor/damage, range, sight, costs, class, stealth, and build ability.
 - `unit_visual.gd` — Procedural faction-styled sprite frames, terrain images, texture caching, LOD, and spatial-grid helpers.
@@ -76,6 +77,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `replay_viewer.gd` — Loads a saved replay and scrubs/plays its validated command stream with readable command descriptions.
 - `research_dialog.gd` — Research-tree picker showing prerequisites, unlock state, and affordability; emits `research_selected`.
 - `settings_dialog.gd` — In-game settings dialog applying volume, soundtrack, mute, voice-bark subtitles, camera, UI-scale, and colorblind changes live.
+- `unit_inspector.gd` — Bottom-right selected-unit inspector showing portrait, HP and combat stats plus Hold/Stop/Patrol/Guard stance buttons.
 
 ## Tooling (`scripts/tools/`, `scripts/testing/`, and root scripts)
 

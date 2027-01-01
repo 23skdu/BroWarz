@@ -3,6 +3,8 @@ extends Node2D
 
 const WildlifeRef := preload("res://scripts/core/wildlife.gd")
 const BuildingInspectorRef := preload("res://scripts/ui/building_inspector.gd")
+const UnitInspectorRef := preload("res://scripts/ui/unit_inspector.gd")
+const TutorialRef := preload("res://scripts/core/tutorial.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -53,6 +55,9 @@ var spatial_unit_nodes: Array = []
 var spatial_unit_grid: Dictionary = {}
 var minimap: Minimap = null
 var building_inspector: BuildingInspectorRef = null
+var unit_inspector: UnitInspectorRef = null
+var tutorial_label: Label = null
+var tutorial_flags: Dictionary = {}
 var lockstep_dialog: LockstepDialogRef = null
 var bark_subtitle_label: Label = null
 var bark_subtitle_timer: float = 0.0
@@ -259,6 +264,10 @@ func _exit_tree() -> void:
 		if building_inspector.demolish_requested.is_connected(_demolish_selected_building):
 			building_inspector.demolish_requested.disconnect(_demolish_selected_building)
 		building_inspector = null
+	if unit_inspector != null and is_instance_valid(unit_inspector):
+		if unit_inspector.stance_requested.is_connected(_on_unit_stance_requested):
+			unit_inspector.stance_requested.disconnect(_on_unit_stance_requested)
+		unit_inspector = null
 	lockstep_dialog = null
 
 func _generate_map(map_type: int = 2) -> void:
@@ -615,6 +624,25 @@ func _setup_hud() -> void:
 	building_inspector.reset_rally_requested.connect(_reset_selected_building_rally)
 	building_inspector.demolish_requested.connect(_demolish_selected_building)
 
+	unit_inspector = UnitInspectorRef.new()
+	ui.add_child(unit_inspector)
+	if pause_node != null:
+		ui.move_child(unit_inspector, pause_node.get_index())
+	unit_inspector.stance_requested.connect(_on_unit_stance_requested)
+
+	tutorial_label = Label.new()
+	tutorial_label.name = "TutorialLabel"
+	tutorial_label.position = Vector2(20, 545)
+	tutorial_label.custom_minimum_size = Vector2(430, 0)
+	tutorial_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tutorial_label.add_theme_color_override("font_color", Color(0.55, 0.95, 1.0))
+	tutorial_label.visible = GameManager.tutorial_mode and not GameManager.is_spectator
+	ui.add_child(tutorial_label)
+	if pause_node != null:
+		ui.move_child(tutorial_label, pause_node.get_index())
+	_apply_train_button_tooltips(btn_bar)
+	_update_tutorial_hud()
+
 	bark_subtitle_label = Label.new()
 	bark_subtitle_label.name = "BarkSubtitleLabel"
 	bark_subtitle_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
@@ -654,6 +682,7 @@ func _build_full_palette() -> void:
 		var label := s.display_name if s != null else str(uid)
 		var b := _add_cmd_button(vbox, "Train %s" % label, func(): _player_train_unit(str(uid)))
 		b.name = "Train_%s" % str(uid)
+		b.tooltip_text = _unit_tooltip(str(uid))
 	var building_ids: Array = GameManager.registry.buildings.keys()
 	building_ids.sort()
 	for bid in building_ids:
@@ -661,6 +690,7 @@ func _build_full_palette() -> void:
 		var label := bs.display_name if bs != null else str(bid)
 		var b := _add_cmd_button(vbox, "Place %s" % label, func(): _enter_build_mode(str(bid)))
 		b.name = "Build_%s" % str(bid)
+		b.tooltip_text = _building_tooltip(str(bid))
 
 func _build_pause_panel() -> void:
 	pause_panel = Control.new()
@@ -1572,6 +1602,83 @@ func _handle_hotkey(event: InputEventKey) -> void:
 		if not stop_ids.is_empty():
 			submit_player_command({"type": "stop", "unit_ids": stop_ids})
 
+## Compact "Oil 50 · Iron 25 · Food 3" rendering of a wallet-cost dict.
+func _cost_text(cost: Dictionary) -> String:
+	var names := {Economy.Res.OIL: "Oil", Economy.Res.IRON: "Iron", Economy.Res.GEOTHERMAL: "Geo", Economy.Res.FOOD: "Food"}
+	var parts: Array[String] = []
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		var amt := int(cost.get(res, 0))
+		if amt > 0:
+			parts.append("%s %d" % [names[res], amt])
+	return " · ".join(parts) if not parts.is_empty() else "Free"
+
+func _unit_tooltip(uid: String) -> String:
+	var s := GameManager.registry.get_unit(uid)
+	if s == null:
+		return uid
+	var cost := _wallet_cost(Faction.effective_unit_cost(GameManager.faction_for_team(GameManager.local_team), s))
+	return "%s\nCost: %s\nHP %d · Dmg %d · Range %.0f · Build %.1fs · Pop %d" % [
+		s.display_name, _cost_text(cost), int(s.hp), int(s.base_damage), float(s.range_px), float(s.build_time), int(s.pop_cost),
+	]
+
+func _building_tooltip(bid: String) -> String:
+	var bs := GameManager.registry.get_building(bid)
+	if bs == null:
+		return bid
+	return "%s\nCost: %s\nHP %d · Build %.1fs" % [
+		bs.display_name, _cost_text(_wallet_cost(bs.cost_dict())), int(bs.hp), float(bs.build_time),
+	]
+
+## The first seven command-bar buttons are the 1-7 train hotkeys.
+func _apply_train_button_tooltips(btn_bar: Container) -> void:
+	var hotkey_units := ["riflebot", "rocketbot", "stealthbot", "mbt", "aa_vehicle", "fighter_drone", "hovercraft"]
+	var idx := 0
+	for child in btn_bar.get_children():
+		if idx >= hotkey_units.size():
+			break
+		if child is Button:
+			(child as Button).tooltip_text = _unit_tooltip(hotkey_units[idx])
+			idx += 1
+
+## UnitInspector stance buttons route through the normal pipelines.
+func _on_unit_stance_requested(stance: String) -> void:
+	var ids := _selected_unit_ids()
+	if ids.is_empty():
+		return
+	match stance:
+		"hold":
+			submit_player_command({"type": "hold", "unit_ids": ids})
+		"stop":
+			submit_player_command({"type": "stop", "unit_ids": ids})
+		"patrol":
+			_enter_target_mode("patrol")
+		"guard":
+			_enter_target_mode("guard")
+
+## Refresh the tutorial objective label from latched live-play flags.
+func _update_tutorial_hud() -> void:
+	if not GameManager.tutorial_mode or not is_instance_valid(tutorial_label):
+		return
+	var local := GameManager.local_team
+	if not selected_units.is_empty():
+		tutorial_flags["select"] = true
+	var stats: Dictionary = match_stats.get(local, {})
+	if int(stats.get("units_trained", 0)) > 0:
+		tutorial_flags["train"] = true
+	var building_total := 0
+	for count in _get_team_building_counts(local).values():
+		building_total += int(count)
+	if building_total > 1:
+		tutorial_flags["build"] = true
+	if TutorialRef.is_complete(tutorial_flags):
+		tutorial_label.text = "Tutorial complete — good hunting, Commander!"
+		return
+	var step: Dictionary = TutorialRef.current_step(tutorial_flags)
+	tutorial_label.text = "Tutorial (%d/%d): %s — %s" % [
+		TutorialRef.completed_count(tutorial_flags), TutorialRef.STEP_IDS.size(),
+		String(step.get("title", "")), String(step.get("text", "")),
+	]
+
 func _wallet_cost(s_cost: Dictionary) -> Dictionary:
 	return {
 		Economy.Res.OIL: int(s_cost.get("oil", 0)),
@@ -1903,6 +2010,9 @@ func apply_command(cmd: Dictionary, internal: bool = false) -> bool:
 				return false
 			var target := _cmd_world_target(cmd)
 			ok = _player_fire_orbital_laser(target, team) if ctype == "laser" else _player_fire_nuke(target, team)
+	if ok and not internal and team == GameManager.local_team:
+		if ctype == "attack" or (ctype == "move" and bool(cmd.get("attack_move", true))):
+			tutorial_flags["attack"] = true
 	if ok:
 		_record_replay_command(cmd, ctype, team)
 	return ok
@@ -3251,6 +3361,7 @@ func _reset_match_transients() -> void:
 	laser_cooldowns.clear()
 	nuke_cooldowns.clear()
 	_hash_by_tick.clear()
+	tutorial_flags.clear()
 	economy_timer = 0.0
 	ai_timer = 0.0
 	ai_tactical_state = "rally"
@@ -4473,6 +4584,18 @@ func _get_team_building_ids(team: int) -> Array:
 	return out
 
 func _update_hud() -> void:
+	if is_instance_valid(unit_inspector):
+		var lead: Node2D = null
+		for u in selected_units:
+			if is_instance_valid(u) and not u.is_exploding:
+				lead = u
+				break
+		if GameManager.is_spectator or lead == null or selected_building != null:
+			unit_inspector.inspect(null)
+		else:
+			unit_inspector.inspect(lead, selected_units.size())
+	if GameManager.tutorial_mode:
+		_update_tutorial_hud()
 	if is_instance_valid(building_inspector):
 		if GameManager.is_spectator or selected_building == null or not is_instance_valid(selected_building):
 			building_inspector.inspect(null)

@@ -133,7 +133,12 @@ func advance_net_id_counter(minimum: int) -> void:
 func _ready() -> void:
 	registry.populate_defaults()
 
-func start_single_player(difficulty: int = 1, map: MapData = null, p_faction: int = 0, e_faction: int = 1, map_type_value: int = 2) -> void:
+## Guided tutorial match (menu "Tutorial Match"): the game scene shows
+## step objectives while this is set. Cleared by any non-tutorial start.
+var tutorial_mode: bool = false
+
+func start_single_player(difficulty: int = 1, map: MapData = null, p_faction: int = 0, e_faction: int = 1, map_type_value: int = 2, tutorial: bool = false) -> void:
+	tutorial_mode = tutorial
 	begin_net_session()
 	match_seed = 1337
 	match_mode = Mode.SINGLE_PLAYER
@@ -164,6 +169,7 @@ func start_spectator(
 	difficulty: int = 1, map: MapData = null, faction_a: int = 0,
 	faction_b: int = 1, map_type_value: int = 2,
 ) -> void:
+	tutorial_mode = false
 	begin_net_session()
 	match_seed = 1337
 	match_mode = Mode.SPECTATOR

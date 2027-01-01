@@ -4,7 +4,7 @@ This project is released under the [Unlicense](https://unlicense.org).
 
 ## Status
 
-**v0.1.4** is the latest published release. All post-v0.1.3 gap-analysis items — including the graphics performance & quality overhaul, Map Editor UX Phases 2–4, combined-arms formations, patrol/guard orders, nuclear early-warning window, in-match chat/surrender, dropped-peer AI takeover, WebRTC ICE configuration, live in-scene replays & victory telemetry, and full command/build hotkey remapping — are shipped and verified in **v0.1.4**.
+**v0.2.0** is the latest release: all ten post-v0.1.4 gap-analysis steps below are shipped (local-team selection + networked rally/cancel/ping, economy integrity, tier/strategic integrity with the AI advanced-builder chain, targeted attack + remappable attack-move, shift-queued orders + multi-point patrol, building footprint lifecycle, combat integrity, strong tick-tagged checksum + seeded RNG, save fidelity + atomic writes, and tutorial/Unit Inspector/tooltips). **v0.1.4** shipped the graphics performance & quality overhaul, Map Editor UX Phases 2–4, combined-arms formations, patrol/guard orders, nuclear early-warning window, in-match chat/surrender, dropped-peer AI takeover, WebRTC ICE configuration, live in-scene replays & victory telemetry, and full command/build hotkey remapping.
 
 Verification gates are `make check` / `make ci` (GUT suite, post-run orphan guard, layout/deadcode checks, 100% Python coverage, asset checks, `markdownlint`, and workflow lint via `actionlint` when installed), headless Godot LSP audit (`0 errors, 0 warnings`), and headless Godot import. Web export is a separate `make build-web` gate.
 
@@ -80,7 +80,7 @@ Deep audit of v0.1.4 (gameplay, architecture, net/AI/perf) found the game featur
 
 ### Onboarding & information
 
-- [ ] **10. Tutorial + unit inspector + tooltips (`tutorial.gd` new core module, `game.gd`, `main_menu.gd`, `building_inspector.gd`):** There is no onboarding: menu buttons start a match immediately and the only guidance is a one-line help label; palette/inspector buttons are name-only and there is no selected-unit inspector. Add pure step data in `scripts/core/tutorial.gd` driven from existing signals (select → train → build extractor → attack-move) behind a menu entry + `GameManager.tutorial_mode`, a `UnitInspector` mirroring `BuildingInspector` (portrait, HP/damage/range, stance buttons reusing hold/stop/patrol/guard commands), cost/hotkey `tooltip_text` on palette and inspector buttons, and surface the unused `Faction.pros_cons()` on the main menu beside the corp cyclers.
+- [x] **10. Tutorial + unit inspector + tooltips (`tutorial.gd` new core module, `game.gd`, `main_menu.gd`, `building_inspector.gd`):** There is no onboarding: menu buttons start a match immediately and the only guidance is a one-line help label; palette/inspector buttons are name-only and there is no selected-unit inspector. Add pure step data in `scripts/core/tutorial.gd` driven from existing signals (select → train → build extractor → attack-move) behind a menu entry + `GameManager.tutorial_mode`, a `UnitInspector` mirroring `BuildingInspector` (portrait, HP/damage/range, stance buttons reusing hold/stop/patrol/guard commands), cost/hotkey `tooltip_text` on palette and inspector buttons, and surface the unused `Faction.pros_cons()` on the main menu beside the corp cyclers.
 
 ## Deferred / future ideas
 
