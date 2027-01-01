@@ -104,7 +104,8 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **F1. De-exempt unit_visual/ai:** detailed-unit painter extracted to `UnitVisualDetail` and doctrine tables to `AiDoctrine`; both files back under lint limits with exemptions removed.
 - [x] **F2. game.gd subsystem extractions:** VFX/particle layer, save-record helpers, and pure AI-turn computations extracted; HUD builder extraction.
 - [x] **F3. map_editor UI builder extraction** to drop its exemption.
-- [ ] **F4. network_manager RTC/manual-signal extraction** to shrink the autoload.
+- [x] **F4. network_manager RTC/manual-signal extraction** to shrink the autoload.
+- [x] **F5. lobby_state lifecycle extraction:** grace/sweep/migration/snapshot operations moved to `LobbyLifecycle`; LobbyState drops to 17 public methods and loses its exemption.
 
 - [x] **D11. Dedicated server:** `--dedicated --port N` headless host that lobbies, auto-starts, and relays without holding a player seat.
 

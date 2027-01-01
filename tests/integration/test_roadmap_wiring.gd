@@ -1595,7 +1595,7 @@ func test_pure_manual_webrtc_host_and_guest_bootstrap():
 	assert_true(NetworkManager.is_manual_pure_host())
 	var host_lines: String = NetworkManager.manual_signal_take()
 	assert_true(host_lines.contains("\"kind\":\"snapshot\"") or host_lines.contains("\"kind\": \"snapshot\""))
-	var donor_snapshot: Dictionary = NetworkManager.lobby.snapshot()
+	var donor_snapshot: Dictionary = LobbyLifecycle.snapshot_of(NetworkManager.lobby)
 	NetworkManager.leave()
 	assert_false(NetworkManager.is_manual_pure_host())
 	# Guest side: applying the snapshot line bootstraps the RTC client.

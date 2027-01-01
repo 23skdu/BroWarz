@@ -27,15 +27,15 @@ func test_host_only_settings():
 
 func test_grace_and_sweep():
 	var l := _make_lobby()
-	l.mark_disconnected(2, 1000.0)
-	assert_true(l.in_grace(2, 1000.0 + 1000.0))
-	var expired := l.sweep(1000.0 + 40000.0)
+	LobbyLifecycle.mark_disconnected(l, 2, 1000.0)
+	assert_true(LobbyLifecycle.in_grace(l, 2, 1000.0 + 1000.0))
+	var expired := LobbyLifecycle.sweep(l, 1000.0 + 40000.0)
 	assert_true(expired.has(2))
 	assert_false(l.has_player(2))
 
 func test_transfer_rejoin():
 	var l := _make_lobby()
-	l.mark_disconnected(2, 1000.0)
+	LobbyLifecycle.mark_disconnected(l, 2, 1000.0)
 	var tok := str(l.players[2]["token"]) if l.has_player(2) else ""
 	# token still present after mark_disconnected
 	assert_false(tok.is_empty())
@@ -47,9 +47,9 @@ func test_transfer_rejoin():
 func test_snapshot_roundtrip():
 	var l := _make_lobby()
 	l.set_ready(1, true)
-	var snap := l.snapshot()
+	var snap := LobbyLifecycle.snapshot_of(l)
 	var l2 := LobbyState.new()
-	l2.apply_snapshot(snap)
+	LobbyLifecycle.apply_snapshot_to(l2, snap)
 	assert_eq(l2.players.size(), 2)
 	assert_true(l2.ready_of(1))
 
@@ -86,7 +86,7 @@ func test_coop_settings_survive_snapshot_roundtrip():
 		"coop_vs_ai": true, "human_faction": 2, "ai_difficulty": 2, "ai_faction": 3,
 	}))
 	var l2 := LobbyState.new()
-	assert_true(l2.apply_snapshot(l.snapshot()))
+	assert_true(LobbyLifecycle.apply_snapshot_to(l2, LobbyLifecycle.snapshot_of(l)))
 	assert_true(l2.is_coop())
 	assert_eq(l2.setting("human_faction"), 2)
 	assert_eq(l2.setting("ai_difficulty"), 2)
@@ -94,8 +94,8 @@ func test_coop_settings_survive_snapshot_roundtrip():
 
 func test_sweep_detailed_reports_empty_team_for_ai_takeover():
 	var l := _make_lobby()
-	l.mark_disconnected(2, 1000.0)
-	var detailed := l.sweep_detailed(1000.0 + 40000.0)
+	LobbyLifecycle.mark_disconnected(l, 2, 1000.0)
+	var detailed := LobbyLifecycle.sweep_detailed(l, 1000.0 + 40000.0)
 	assert_eq(detailed.size(), 1)
 	assert_eq(int(detailed[0]["peer_id"]), 2)
 	assert_eq(int(detailed[0]["team"]), 1)
@@ -103,7 +103,7 @@ func test_sweep_detailed_reports_empty_team_for_ai_takeover():
 
 	var coop := _make_lobby()
 	assert_true(coop.update_settings(1, {"coop_vs_ai": true}))
-	coop.mark_disconnected(2, 1000.0)
-	var coop_det := coop.sweep_detailed(1000.0 + 40000.0)
+	LobbyLifecycle.mark_disconnected(coop, 2, 1000.0)
+	var coop_det := LobbyLifecycle.sweep_detailed(coop, 1000.0 + 40000.0)
 	assert_eq(coop_det.size(), 1)
 	assert_false(bool(coop_det[0]["team_empty"]), "co-op team 0 still has connected host")

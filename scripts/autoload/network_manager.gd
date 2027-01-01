@@ -7,6 +7,7 @@ const ManualSignalRef := preload("res://scripts/core/manual_signal.gd")
 const IceConfigRef := preload("res://scripts/core/ice_config.gd")
 const DedicatedArgsRef := preload("res://scripts/core/dedicated_args.gd")
 const LobbyStagingRef := preload("res://scripts/core/lobby_staging.gd")
+const LobbyLifecycleRef := preload("res://scripts/core/lobby_lifecycle.gd")
 
 # Secure P2P session manager: lobby handshake, host-authoritative command
 # validation, rate limiting, replay protection, disconnect grace, host
@@ -363,7 +364,7 @@ func validate_hello_payload(
 ## {} when the command must be dropped.
 func prepare_inbound_command(sender_id: int, cmd: Variant, now_ms: float = -1.0) -> Dictionary:
 	var now := _now() if now_ms < 0.0 else now_ms
-	if not lobby.has_player(sender_id) or not lobby.is_peer_connected(sender_id):
+	if not lobby.has_player(sender_id) or not LobbyLifecycleRef.is_peer_connected(lobby, sender_id):
 		return {}
 	if not _cmd_limiter.try_request(sender_id, now):
 		return {}
@@ -415,7 +416,7 @@ func _deliver_local(clean: Dictionary) -> void:
 
 func _schedule_sync() -> void:
 	if _i_am_server() and _has_peer():
-		_srv_sync.rpc(lobby.snapshot())
+		_srv_sync.rpc(LobbyLifecycleRef.snapshot_of(lobby))
 
 # =====================================================================
 # SceneMultiplayer signal handlers
@@ -436,7 +437,7 @@ func _on_peer_disconnected(id: int) -> void:
 		if lobby.phase == LobbyState.Phase.LOBBY:
 			lobby.remove_player(id)
 		else:
-			lobby.mark_disconnected(id, _now())
+			LobbyLifecycleRef.mark_disconnected(lobby, id, _now())
 			peer_status.emit(id, "dropped — grace period running")
 		_schedule_sync()
 
@@ -511,7 +512,7 @@ func _become_host_after_migration() -> void:
 	passcode = old_passcode
 	my_name = old_name
 	state = State.HOSTING
-	var migrated := lobby.migrate_to(old_seat, old_token, _now())
+	var migrated := LobbyLifecycleRef.migrate_to(lobby, old_seat, old_token, _now())
 	if not migrated["ok"]:
 		lobby.reset()
 		lobby.add_player(1, my_name, _local_ip())
@@ -567,7 +568,7 @@ func _host_watchdog(now: float) -> void:
 	if lobby.phase == LobbyState.Phase.IN_MATCH:
 		if now - _last_sweep_ms >= SWEEP_INTERVAL_MS:
 			_last_sweep_ms = now
-			var expired_recs := lobby.sweep_detailed(now)
+			var expired_recs := LobbyLifecycleRef.sweep_detailed(lobby, now)
 			handle_expired_peers(expired_recs)
 			if not expired_recs.is_empty() or lobby.changed.get_connections().size() > 0:
 				_schedule_sync()
@@ -644,7 +645,7 @@ func _cli_hello(
 		lobby.players[sender]["addr"] = addr
 		lobby.players[sender]["name"] = str(verdict["name"]) if not str(verdict["name"]).is_empty() else lobby.player_name(sender)
 	var my_token := str(lobby.players[sender]["token"])
-	_srv_welcome.rpc_id(sender, lobby.snapshot(), my_token)
+	_srv_welcome.rpc_id(sender, LobbyLifecycleRef.snapshot_of(lobby), my_token)
 	_schedule_sync()
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -694,7 +695,7 @@ func _cli_match_ready() -> void:
 	if state != State.HOSTING:
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	if not lobby.has_player(sender) or not lobby.is_peer_connected(sender):
+	if not lobby.has_player(sender) or not LobbyLifecycleRef.is_peer_connected(lobby, sender):
 		return
 	_match_ready[sender] = true
 	_if_all_ready_begin_webrtc_or_finish()
@@ -760,7 +761,7 @@ func _srv_welcome(snap: Dictionary, token: String) -> void:
 	if not _from_server():
 		return
 	_handshake_deadline_ms = -1.0
-	lobby.apply_snapshot(snap)
+	LobbyLifecycleRef.apply_snapshot_to(lobby, snap)
 	resume_token = token
 	resume_seat = _my_id()
 	_reconnect_tried = false
@@ -797,7 +798,7 @@ func _srv_sync(snap: Dictionary) -> void:
 	if not _from_server():
 		return
 	var previous_phase := lobby.phase
-	lobby.apply_snapshot(snap)
+	LobbyLifecycleRef.apply_snapshot_to(lobby, snap)
 	if previous_phase != lobby.phase and lobby.phase == LobbyState.Phase.STARTING:
 		_on_match_starting()
 	elif lobby.phase == LobbyState.Phase.LOBBY and state == State.MATCH:
@@ -865,13 +866,13 @@ func _cli_rtc(kind: String, to_id: int, payload: Dictionary) -> void:
 	if state != State.HOSTING:
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	if not lobby.is_peer_connected(sender):
+	if not LobbyLifecycleRef.is_peer_connected(lobby, sender):
 		return
 	if not _rtc_limiter.try_request(sender, _now()):
 		if _rtc_limiter.record_violation(sender):
 			_kick_peer(sender, "signaling flood")
 		return
-	if to_id == sender or not lobby.is_peer_connected(to_id):
+	if to_id == sender or not LobbyLifecycleRef.is_peer_connected(lobby, to_id):
 		return
 	_srv_rtc.rpc_id(to_id, sender, kind, payload)
 
@@ -880,7 +881,7 @@ func _cli_rtc_ready() -> void:
 	if state != State.HOSTING or _rtc == null:
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	if not lobby.is_peer_connected(sender):
+	if not LobbyLifecycleRef.is_peer_connected(lobby, sender):
 		return
 	_rtc_remote_ready[sender] = true
 	_if_all_ready_begin_webrtc_or_finish()
@@ -890,7 +891,7 @@ func _cli_rtc_abort() -> void:
 	if state != State.HOSTING:
 		return
 	var sender := multiplayer.get_remote_sender_id()
-	if not lobby.is_peer_connected(sender):
+	if not LobbyLifecycleRef.is_peer_connected(lobby, sender):
 		return
 	if _rtc != null:
 		_srv_rtc_abort.rpc()
@@ -1024,7 +1025,7 @@ func manual_signal_apply(text: String) -> bool:
 			if _manual_pure_guest or _rtc != null:
 				continue
 			var snap = payload.get("lobby", {})
-			if not (snap is Dictionary) or not lobby.apply_snapshot(snap):
+			if not (snap is Dictionary) or not LobbyLifecycleRef.apply_snapshot_to(lobby, snap):
 				continue
 			_manual_pure_guest = true
 			_manual_guest_id = int(d.get("to", 2))
@@ -1066,7 +1067,7 @@ func start_manual_host(pname: String = "Host") -> Error:
 	if not bool(started.get("ok", false)):
 		return ERR_INVALID_DATA
 	_manual_pure_host = true
-	_manual_queue(2, "snapshot", {"lobby": lobby.snapshot()})
+	_manual_queue(2, "snapshot", {"lobby": LobbyLifecycleRef.snapshot_of(lobby)})
 	_rtc = WebRTCMultiplayerPeer.new()
 	var err: Error = _rtc.create_server()
 	if err != OK:
@@ -1308,7 +1309,7 @@ func _lobby_gate(sender: int) -> bool:
 		if _lobby_limiter.record_violation(sender):
 			_kick_peer(sender, "lobby flood")
 		return false
-	return lobby.has_player(sender) and lobby.is_peer_connected(sender)
+	return lobby.has_player(sender) and LobbyLifecycleRef.is_peer_connected(lobby, sender)
 
 func _from_server() -> bool:
 	return multiplayer.get_remote_sender_id() == 1

@@ -31,7 +31,8 @@ This directory contains every runtime, tool, and verification script in the proj
 - `game_state.gd` — Tick/resource/unit/building snapshots with checksum generation and restoration.
 - `hex_grid.gd` — World-to-axial hex conversion, neighbors, distance, and passability-aware hex paths.
 - `ice_config.gd` — Pure STUN/TURN URL resolution for WebRTC (lobby-pinned wins, SettingsManager defaults fill in).
-- `lobby_state.gd` — Host-authoritative, socket-free lobby membership, settings, ready/start gating, disconnect grace, host migration, and snapshots.
+- `lobby_state.gd` — Host-authoritative, socket-free lobby membership, settings, ready/start gating, and team assignment.
+- `lobby_lifecycle.gd` — Disconnect grace, sweep/expiry, host migration, and snapshot apply/serialize operations over a LobbyState.
 - `lobby_staging.gd` — Pure lobby→match derivations (teams, alliances, GameManager staging call) extracted from NetworkManager.
 - `manual_signal.gd` — Manual WebRTC signaling line codec (encode/decode) and desc/ice payload caps.
 - `lockstep.gd` — Fixed-tick command buffering, input delay, peer readiness, and a deterministic multi-peer soak helper.

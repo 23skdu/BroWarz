@@ -1,8 +1,8 @@
-# gdlint: disable = max-public-methods
-# Legacy god-object exemption (see gdlintrc).
 # scripts/core/lobby_state.gd
 class_name LobbyState
 extends RefCounted
+
+const LobbyLifecycleRef := preload("res://scripts/core/lobby_lifecycle.gd")
 
 # Host-authoritative lobby model: players, teams, match settings, ready
 # gating, disconnect grace period and host migration. Pure logic — no
@@ -76,7 +76,7 @@ func remove_player(peer_id: int) -> void:
 		return
 	players.erase(peer_id)
 	if host_id == peer_id:
-		migrate_host()
+		LobbyLifecycleRef.migrate_host(self)
 	_refresh_next_host()
 	changed.emit()
 
@@ -202,75 +202,6 @@ func mark_in_match() -> void:
 
 # --- Disconnect grace & migration -----------------------------------------
 
-func mark_disconnected(peer_id: int, now_ms: float) -> void:
-	if not players.has(peer_id):
-		return
-	players[peer_id]["connected"] = false
-	players[peer_id]["dropped_at"] = now_ms
-	players[peer_id]["ready"] = false
-	changed.emit()
-
-func is_peer_connected(peer_id: int) -> bool:
-	return players.has(peer_id) and bool(players[peer_id]["connected"])
-
-## Seats still inside the reconnect grace window.
-func in_grace(peer_id: int, now_ms: float) -> bool:
-	if not players.has(peer_id):
-		return false
-	var rec: Dictionary = players[peer_id]
-	if bool(rec["connected"]):
-		return false
-	var dropped_at := float(rec["dropped_at"])
-	return now_ms - dropped_at <= float(grace_ms)
-
-## Expire grace windows; returns detailed records including whether each dropped
-## peer's team now has zero remaining human peers (triggering AI takeover).
-func sweep_detailed(now_ms: float) -> Array[Dictionary]:
-	var expired_recs: Array[Dictionary] = []
-	for pid in players.keys():
-		var rec: Dictionary = players[pid]
-		if bool(rec["connected"]):
-			continue
-		if now_ms - float(rec["dropped_at"]) > float(grace_ms):
-			expired_recs.append({
-				"peer_id": int(pid),
-				"team": int(rec["team"]),
-				"name": String(rec["name"]),
-			})
-	for item in expired_recs:
-		players.erase(int(item["peer_id"]))
-		_refresh_next_host()
-	for item in expired_recs:
-		var tid := int(item["team"])
-		var has_human := false
-		for remaining_pid in players.keys():
-			if int(players[remaining_pid]["team"]) == tid:
-				has_human = true
-				break
-		item["team_empty"] = not has_human
-	if not expired_recs.is_empty():
-		changed.emit()
-	return expired_recs
-
-## Expire grace windows; returns the peer ids that were dropped for good.
-func sweep(now_ms: float) -> Array:
-	var expired: Array = []
-	for item in sweep_detailed(now_ms):
-		expired.append(int(item["peer_id"]))
-	return expired
-
-## Successor for host migration: the lowest currently connected peer id.
-func migrate_host() -> int:
-	var connected := connected_ids()
-	if connected.is_empty():
-		host_id = 0
-		next_host_id = 0
-		return 0
-	host_id = int(connected[0])
-	_refresh_next_host()
-	changed.emit()
-	return host_id
-
 func _refresh_next_host() -> void:
 	var connected := connected_ids()
 	for pid in connected:
@@ -282,35 +213,6 @@ func _refresh_next_host() -> void:
 ## Host migration: the elected successor adopts the lobby. The dead host's
 ## seat (id 1) is dropped, every other seat is marked disconnected so the
 ## surviving peers can rejoin within the grace window using their tokens.
-func migrate_to(old_seat: int, token: String, now_ms: float) -> Dictionary:
-	if not players.has(old_seat):
-		return {"ok": false, "reason": "unknown seat"}
-	var mine: Dictionary = players[old_seat]
-	if not NetSecurity.constant_time_equal(str(mine["token"]), token):
-		return {"ok": false, "reason": "token rejected"}
-	var kept: Dictionary = {}
-	for pid in players.keys():
-		if int(pid) == 1 and int(pid) != int(old_seat):
-			continue  # dead host seat
-		var rec: Dictionary = players[pid]
-		if int(pid) == int(old_seat):
-			rec["connected"] = true
-			rec["dropped_at"] = -1.0
-		else:
-			rec["connected"] = false
-			rec["dropped_at"] = now_ms
-		kept[pid] = rec
-	players = kept
-	if int(old_seat) != 1:
-		var moved: Dictionary = players[old_seat]
-		players.erase(old_seat)
-		players[1] = moved
-	host_id = 1
-	_refresh_next_host()
-	changed.emit()
-	return {"ok": true, "reason": "", "team": int(players[1]["team"])}
-
-# --- Team assignment ------------------------------------------------------
 
 func _team_for_index(index: int) -> int:
 	var num_teams := int(settings.get("num_teams", 2))
@@ -322,69 +224,3 @@ func _reassign_teams() -> void:
 		var pid = ids[i]
 		players[pid]["team"] = 0 if is_coop() else _team_for_index(i)
 	changed.emit()
-
-# --- Snapshots ------------------------------------------------------------
-
-func snapshot() -> Dictionary:
-	var plist: Array = []
-	for pid in all_ids():
-		var rec: Dictionary = players[pid]
-		plist.append({
-			"id": pid,
-			"name": rec["name"],
-			"team": rec["team"],
-			"ready": rec["ready"],
-			"addr": rec["addr"],
-			"token": rec["token"],
-			"connected": rec["connected"],
-			"dropped_at": rec["dropped_at"],
-		})
-	return {
-		"phase": phase,
-		"host_id": host_id,
-		"next_host_id": next_host_id,
-		"settings": settings.duplicate(),
-		"players": plist,
-		"grace_ms": grace_ms,
-	}
-
-## Client side: adopt a host snapshot wholesale (single source of truth).
-func apply_snapshot(snap: Variant) -> bool:
-	if not (snap is Dictionary):
-		return false
-	var d := snap as Dictionary
-	if not d.has("players") or not (d["players"] is Array):
-		return false
-	var new_settings := NetSecurity.sanitize_settings(d.get("settings", {}))
-	var snap_settings = d.get("settings", {})
-	var raw_seed = null
-	if snap_settings is Dictionary:
-		raw_seed = snap_settings.get("seed", null)
-	phase = int(d.get("phase", Phase.LOBBY))
-	host_id = int(d.get("host_id", 1))
-	next_host_id = int(d.get("next_host_id", host_id))
-	grace_ms = clampi(int(d.get("grace_ms", DEFAULT_GRACE_MS)), 1000, 300000)
-	settings = DEFAULT_SETTINGS.duplicate()
-	for k in new_settings.keys():
-		settings[k] = new_settings[k]
-	if (raw_seed is int) or (raw_seed is float):
-		settings["seed"] = int(raw_seed)
-	players.clear()
-	for entry in d["players"]:
-		if not (entry is Dictionary):
-			continue
-		var e := entry as Dictionary
-		var pid := int(e.get("id", 0))
-		if pid <= 0:
-			continue
-		players[pid] = {
-			"name": NetSecurity.sanitize_name(e.get("name", "")),
-			"team": clampi(int(e.get("team", 0)), 0, 7),
-			"ready": bool(e.get("ready", false)),
-			"addr": str(e.get("addr", "")),
-			"token": str(e.get("token", "")),
-			"connected": bool(e.get("connected", true)),
-			"dropped_at": float(e.get("dropped_at", -1.0)),
-		}
-	changed.emit()
-	return true
