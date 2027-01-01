@@ -198,3 +198,9 @@ func test_unit_lod_texture_water_shader_and_500_unit_benchmark():
 	assert_lt(elapsed_ms, 3000, "500-unit visual/spatial/fog/terrain benchmark should complete well under 3s (took %dms)" % elapsed_ms)
 	UnitVisual.clear_shared_cache()
 
+
+func test_terrain_image_module_direct():
+	var m := TerrainGenerator.generate_forest(16, 16, 5)
+	var img := TerrainImage.build_terrain_map_image(m, 4)
+	assert_eq(img.get_width(), 64)
+	assert_eq(TerrainImage.terrain_base_color(MapData.Terrain.SEA), UnitVisual.terrain_base_color(MapData.Terrain.SEA))
