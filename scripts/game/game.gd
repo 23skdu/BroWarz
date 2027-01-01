@@ -17,6 +17,7 @@ const HudBuilderRef := preload("res://scripts/game/hud_builder.gd")
 const AiTurnRef := preload("res://scripts/game/ai_turn.gd")
 const FortRegistryRef := preload("res://scripts/core/fort_registry.gd")
 const InputControllerRef := preload("res://scripts/game/input_controller.gd")
+const VisionServiceRef := preload("res://scripts/game/vision_service.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -1265,10 +1266,34 @@ func _cleanup_sonar_buoys() -> void:
 ## Called by unit targeting and fog rendering so a buoy reveals submarines to
 ## its owner and that owner's allies, never to the opposing side.
 func sonar_reveals(observer_team: int, target_pos: Vector2) -> bool:
-	for buoy in sonar_buoys:
-		if SonarBuoy.reveals_sub(buoy, observer_team, target_pos, true):
-			return true
-	return false
+	return VisionServiceRef.sonar_reveals(self, observer_team, target_pos)
+
+func _init_team_fogs() -> void:
+	VisionServiceRef.init_team_fogs(self)
+
+func _refresh_team_fog_cached(team: int) -> FogOfWar:
+	return VisionServiceRef.refresh_team_fog_cached(self, team)
+
+func _refresh_team_fog(team: int) -> FogOfWar:
+	return VisionServiceRef.refresh_team_fog(self, team)
+
+func _building_vision_px(b: Node2D, team: int) -> float:
+	return VisionServiceRef.building_vision_px(self, b, team)
+
+func radar_support_range(observer_team: int, observer_pos: Vector2) -> float:
+	return VisionServiceRef.radar_support_range(self, observer_team, observer_pos)
+
+func _node_visible_to_team(team: int, node: Node2D, tf: FogOfWar, team_units: Array = []) -> bool:
+	return VisionServiceRef.node_visible_to_team(self, team, node, tf, team_units)
+
+func _visible_enemy_units(team: int) -> Array:
+	return VisionServiceRef.visible_enemy_units(self, team)
+
+func _find_nearest_visible_enemy(team: int, from_pos: Vector2, max_dist: float) -> Node2D:
+	return VisionServiceRef.find_nearest_visible_enemy(self, team, from_pos, max_dist)
+
+func _visible_enemy_buildings(team: int) -> Array:
+	return VisionServiceRef.visible_enemy_buildings(self, team)
 
 func _capture_with_workers(team: int, units: Array, world_pos: Vector2) -> bool:
 	var target := _building_at(world_pos)
@@ -2346,174 +2371,6 @@ func _find_priority_target_for_team(attacker_team: int) -> Node2D:
 var _ai_turn_serial: int = 0
 var _team_fog_serial: Dictionary = {}
 
-func _init_team_fogs() -> void:
-	team_fogs.clear()
-	_team_fog_serial.clear()
-	if map_data == null:
-		return
-	for value in GameManager.teams:
-		var team := int(value)
-		team_fogs[team] = FogOfWar.new(map_data.width, map_data.height, map_data)
-
-## Each AI side gets its own knowledge fog. Spectator mode disables the human
-## fog overlay, but AIs must still discover enemies through their own scouts.
-## Team fog refreshed at most once per AI turn serial; all visibility
-## queries inside one turn share the same grid (positions are frozen
-## for decision-making within a turn anyway).
-func _refresh_team_fog_cached(team: int) -> FogOfWar:
-	if int(_team_fog_serial.get(team, -999999)) == _ai_turn_serial and team_fogs.get(team, null) != null:
-		return team_fogs[team]
-	var tf := _refresh_team_fog(team)
-	_team_fog_serial[team] = _ai_turn_serial
-	return tf
-
-func _refresh_team_fog(team: int) -> FogOfWar:
-	var tf: FogOfWar = team_fogs.get(team, null)
-	if tf == null and map_data != null:
-		tf = FogOfWar.new(map_data.width, map_data.height, map_data)
-		team_fogs[team] = tf
-	if tf == null:
-		return null
-	tf.reset_visibility()
-	for u in units_container.get_children():
-		if not is_instance_valid(u) or u.is_exploding or not GameManager.is_allied(team, int(u.team)):
-			continue
-		var sight_tiles := 8
-		if u.has_method("effective_sight"):
-			sight_tiles = maxi(1, int(float(u.effective_sight()) / TILE_SIZE))
-		elif u.stats:
-			sight_tiles = maxi(1, int(u.stats.sight / TILE_SIZE))
-		tf.mark_visible(
-			int(u.global_position.x / TILE_SIZE), int(u.global_position.y / TILE_SIZE), sight_tiles
-		)
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if not is_instance_valid(b) or b.is_exploding or not GameManager.is_allied(team, int(b.team)):
-			continue
-		var range_px := _building_vision_px(b, team)
-		if range_px <= 0.0:
-			continue
-		tf.mark_visible(
-			int(b.global_position.x / TILE_SIZE), int(b.global_position.y / TILE_SIZE),
-			maxi(1, ceili(range_px / TILE_SIZE)),
-		)
-	for buoy in sonar_buoys:
-		if not SonarBuoy.is_active(buoy, elapsed_time):
-			continue
-		if not GameManager.is_allied(team, int(buoy.get("owner_team", -1))):
-			continue
-		var bpos: Vector2 = buoy.get("pos", Vector2.ZERO)
-		tf.mark_visible(
-			int(bpos.x / TILE_SIZE), int(bpos.y / TILE_SIZE),
-			maxi(1, ceili(float(buoy.get("radius_px", SonarBuoy.RADIUS_PX)) / TILE_SIZE)),
-		)
-	return tf
-
-## Structures normally see a short perimeter. Radar buildings (radar and
-## sapper missile towers) sweep a limited range that collapses when unpowered.
-func _building_vision_px(b: Node2D, team: int) -> float:
-	if not is_instance_valid(b) or b.stats == null:
-		return 80.0
-	if not _is_constructed(b):
-		return 0.0
-	if b.stats.radar_range <= 0.0:
-		return 80.0
-	return b.stats.radar_range * clampf(get_team_power_efficiency(team), 0.0, 1.0)
-
-## Best powered radar sweep covering an observer. Units use this to acquire
-## cloaked contacts in the same limited area the radar reveals on the map.
-func radar_support_range(observer_team: int, observer_pos: Vector2) -> float:
-	var best := 0.0
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if not is_instance_valid(b) or b.is_exploding or not GameManager.is_allied(observer_team, int(b.team)):
-			continue
-		if b.stats == null or b.stats.radar_range <= 0.0:
-			continue
-		var sweep_range := _building_vision_px(b, observer_team)
-		if sweep_range > 0.0 and b.global_position.distance_to(observer_pos) <= sweep_range:
-			best = maxf(best, sweep_range)
-	return best
-
-## `team_units` optionally pre-fetches the observer team's unit list so
-## cloaked/submerged candidate checks don't rescan it per candidate.
-func _node_visible_to_team(team: int, node: Node2D, tf: FogOfWar, team_units: Array = []) -> bool:
-	var allies: Array = team_units if not team_units.is_empty() else _get_team_units(team)
-	var node_team := int(node.get("team"))
-	if node_team == team or GameManager.is_allied(team, node_team):
-		return true
-	var pos: Vector2 = node.global_position
-	if tf != null:
-		if not tf.is_visible(int(pos.x / TILE_SIZE), int(pos.y / TILE_SIZE)):
-			return false
-	if not node.is_in_group("units"):
-		return true
-	if node.stats and node.stats.armor_class == Damage.ArmorClass.SUBMERGED:
-		if sonar_reveals(team, pos):
-			return true
-		for ally in allies:
-			if ally.stats == null:
-				continue
-			var has_sonar := Vision.is_sonar_unit(ally.stats.id)
-			var ally_sight: float = float(ally.effective_sight()) if ally.has_method("effective_sight") else float(ally.stats.sight)
-			if Vision.sub_detected(ally_sight, ally.global_position.distance_to(pos), has_sonar):
-				return true
-		return false
-	if node.has_method("is_cloaked") and node.is_cloaked():
-		for ally in allies:
-			if ally.stats == null:
-				continue
-			var has_radar: bool = Vision.is_sonar_unit(ally.stats.id) or Vision.is_radar_unit(ally.stats.id)
-			var ally_sight: float = float(ally.effective_sight()) if ally.has_method("effective_sight") else float(ally.stats.sight)
-			if Vision.stealth_detected(ally_sight, ally.global_position.distance_to(pos), true, has_radar):
-				return true
-		for b in get_tree().get_nodes_in_group("buildings"):
-			if not is_instance_valid(b) or b.is_exploding or not GameManager.is_allied(team, int(b.team)):
-				continue
-			if b.stats == null or b.stats.radar_range <= 0.0:
-				continue
-			var radar_px := _building_vision_px(b, team)
-			if radar_px > 0.0 and Vision.stealth_detected(radar_px, b.global_position.distance_to(pos), true, true):
-				return true
-		return false
-	return true
-
-## Enemy units this side can actually observe. AI defense and counter-
-## production must not use spectator knowledge or hidden enemy movements.
-func _visible_enemy_units(team: int) -> Array:
-	var knowledge_fog: FogOfWar = fog
-	if GameManager.is_ai_team(team):
-		knowledge_fog = _refresh_team_fog_cached(team)
-	var team_units := _get_team_units(team)
-	var out: Array = []
-	for u in _enemy_units(team):
-		if _node_visible_to_team(team, u, knowledge_fog, team_units):
-			out.append(u)
-	return out
-
-## Nearest enemy the team can currently see. Fog of war must not reveal
-## unit/node positions to the AI, and distant weak targets must not override
-## nearby contacts.
-func _find_nearest_visible_enemy(team: int, from_pos: Vector2, max_dist: float) -> Node2D:
-	var best: Node2D = null
-	var best_dist := max_dist
-	var knowledge_fog: FogOfWar = fog
-	if GameManager.is_ai_team(team):
-		knowledge_fog = _refresh_team_fog_cached(team)
-	var team_units := _get_team_units(team)
-	var groups := ["units", "buildings"]
-	for group_name in groups:
-		for node in get_tree().get_nodes_in_group(group_name):
-			if not is_instance_valid(node) or node.is_exploding:
-				continue
-			if int(node.get("team")) == team or GameManager.is_allied(team, int(node.get("team"))):
-				continue
-			if not _node_visible_to_team(team, node, knowledge_fog, team_units):
-				continue
-			var d := from_pos.distance_to(node.global_position)
-			if d < best_dist:
-				best_dist = d
-				best = node
-	return best
-
 func _unit_at(pos: Vector2):
 	for u in units_container.get_children():
 		if is_instance_valid(u) and not u.is_exploding and u.global_position.distance_to(pos) < 18:
@@ -3077,21 +2934,6 @@ func _run_skirmish_ai_turn() -> void:
 		var team := int(value)
 		if GameManager.is_ai_team(team):
 			_run_ai_turn_for_team(team)
-
-func _visible_enemy_buildings(team: int) -> Array:
-	var knowledge_fog: FogOfWar = fog
-	if GameManager.is_ai_team(team):
-		knowledge_fog = _refresh_team_fog_cached(team)
-	var team_units := _get_team_units(team)
-	var out: Array = []
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if not is_instance_valid(b) or ("is_exploding" in b and b.is_exploding):
-			continue
-		if int(b.team) == team or GameManager.is_allied(team, int(b.team)):
-			continue
-		if _node_visible_to_team(team, b, knowledge_fog, team_units):
-			out.append(b)
-	return out
 
 func _team_available_producers(team: int) -> Array:
 	var out: Array = []
