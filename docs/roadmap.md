@@ -110,6 +110,9 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **F17. MatchStart extraction:** match-start sequencing moves out of NetworkManager (1131→1072 lines).
 - [x] **F18. LobbyRpc extraction:** peer lifecycle/watchdogs/reconnect move out of NetworkManager (1414→925 lines across F4/F11/F16–F18); NetworkManager loses its last exemption — only game.gd remains exempt.
 - [x] **F22. GameLoop extraction:** _process body plus fog/wildlife/spatial-grid/LOD/pending-nuke/live-replay/eel steppers move out of game.gd (3410→2697 lines across F15–F22).
+- [x] **F23. StrategicService extraction:** orbital laser/nuke launch, cooldowns, detonation and AOE damage move out of game.gd.
+- [x] **F24. ProductionService extraction:** training, timed construction placement, builder eligibility and research move out of game.gd.
+- [x] **F25. Command handler extraction:** embark/disembark, sonar deployment, capture, demolish, diplomacy, rally/cancel-queue, chat and surrender handlers move into CommandService (game.gd 2218→2008 lines).
 - [x] **F12. VisionService extraction:** per-team fogs, building vision, radar support and visibility queries move out of game.gd (4319→4162 lines).
 - [x] **F10. De-exempt game_manager + unit:** fortification registry extracted to `FortRegistry` (GameManager 21→17 publics) and `trigger_eels` inlined (unit 21→20 publics); both lose exemptions.
 - [x] **F3. map_editor UI builder extraction** to drop its exemption.
