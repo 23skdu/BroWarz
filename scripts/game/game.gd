@@ -27,6 +27,7 @@ const ProductionServiceRef := preload("res://scripts/game/production_service.gd"
 const MatchRendererRef := preload("res://scripts/game/match_renderer.gd")
 const MatchEndServiceRef := preload("res://scripts/game/match_end_service.gd")
 const TerrainSetupRef := preload("res://scripts/game/terrain_setup.gd")
+const TeamQueriesRef := preload("res://scripts/game/team_queries.gd")
 const EconomyServiceRef := preload("res://scripts/game/economy_service.gd")
 const MIN_SPAWN_SEPARATION: int = SpawnServiceRef.MIN_SPAWN_SEPARATION
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
@@ -648,14 +649,7 @@ func _team_score(team: int) -> Dictionary:
 	return MatchEndServiceRef.team_score(self, team)
 
 func _economy_team_ids() -> Array:
-	var ids: Dictionary = {}
-	for value in GameManager.teams:
-		ids[int(value)] = true
-	for value in ResourceManager.wallets.keys():
-		ids[int(value)] = true
-	var out: Array = ids.keys()
-	out.sort()
-	return out
+	return TeamQueriesRef.economy_team_ids()
 
 func _init_economies() -> void:
 	SpawnServiceRef.init_economies(self)
@@ -708,23 +702,11 @@ func _color_variant_count(team: int) -> int:
 	return count
 
 func _is_constructed(b: Node2D) -> bool:
-	if b == null or not is_instance_valid(b):
-		return true
-	if not bool(b.get("constructing")):
-		return true
-	if b.has_method("_check_construction_complete"):
-		b._check_construction_complete()
-	return not bool(b.get("constructing"))
+	return TeamQueriesRef.is_constructed(b)
 
 func _team_has_completed_building(team: int, bid: String) -> bool:
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and int(b.team) == team and b.stats != null and String(b.stats.id) == bid:
-			if _is_constructed(b):
-				return true
-	return false
+	return TeamQueriesRef.team_has_completed_building(self, team, bid)
 
-## Construction finished: grant economy bonuses and fortification blocks
-## that were deferred while the building was under construction.
 func on_building_constructed(b: Node2D) -> void:
 	if not is_instance_valid(b):
 		return
@@ -1237,87 +1219,28 @@ func _build_ai_structure(ai_team: int, bid: String, ai_base_pos: Vector2, enemy_
 	return AiTurnRef.build_ai_structure(self, ai_team, bid, ai_base_pos, enemy_units)
 
 func _enemy_units(team: int) -> Array:
-	var out: Array = []
-	for u in units_container.get_children():
-		if is_instance_valid(u) and not u.is_exploding and int(u.team) != team and not GameManager.is_allied(team, int(u.team)):
-			out.append(u)
-	return out
+	return TeamQueriesRef.enemy_units(self, team)
 
 func _get_team_units(team: int) -> Array:
-	var res: Array = []
-	for u in units_container.get_children():
-		if is_instance_valid(u) and not u.is_exploding and u.team == team:
-			res.append(u)
-	return res
+	return TeamQueriesRef.get_team_units(self, team)
 
 func _classify_units(unit_list: Array) -> Dictionary:
-	var counts := {
-		"infantry": 0, "vehicle": 0, "naval": 0, "air": 0,
-		"stealth": 0, "submerged": 0, "worker": 0, "scout": 0,
-		"anti_air": 0, "siege": 0, "total": 0, "adv_engineer": 0,
-	}
-	for u in unit_list:
-		if not is_instance_valid(u) or u.stats == null:
-			counts["infantry"] += 1
-			counts["total"] += 1
-			continue
-		counts["total"] += 1
-		var uid := String(u.stats.id)
-		var uclass := int(u.stats.unit_class)
-		match uclass:
-			1, 7: counts["vehicle"] += 1
-			2, 4: counts["naval"] += 1
-			3: counts["air"] += 1
-			_: counts["infantry"] += 1
-		if bool(u.stats.stealth):
-			counts["stealth"] += 1
-		if int(u.stats.armor_class) == Damage.ArmorClass.SUBMERGED:
-			counts["submerged"] += 1
-		var role := AI.unit_role(uid, uclass, float(u.stats.range_px), bool(u.stats.stealth))
-		if uid == "adv_engineerbot":
-			counts["adv_engineer"] += 1
-		if role == "worker":
-			counts["worker"] += 1
-		elif role == "scout":
-			counts["scout"] += 1
-		elif role == "anti_air":
-			counts["anti_air"] += 1
-		elif role == "standoff":
-			counts["siege"] += 1
-	return counts
+	return TeamQueriesRef.classify_units(unit_list)
 
 func _get_team_building_counts(team: int) -> Dictionary:
-	var d: Dictionary = {}
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and b.team == team and b.stats:
-			var bid: String = b.stats.id
-			d[bid] = int(d.get(bid, 0)) + 1
-	return d
+	return TeamQueriesRef.get_team_building_counts(self, team)
 
 func _count_team_buildings(team: int, bid: String) -> int:
-	return int(_get_team_building_counts(team).get(bid, 0))
+	return TeamQueriesRef.count_team_buildings(self, team, bid)
 
-## Live power grid: each building has a power delta (production/consumption);
-## a deficit applies Power.efficiency() to that team's rates.
 func units_near(center: Vector2, radius: float) -> Array:
-	var out: Array = []
-	for i in UnitVisual.query_spatial_radius(spatial_unit_grid, spatial_unit_positions, center, radius):
-		if i >= 0 and i < spatial_unit_nodes.size():
-			out.append(spatial_unit_nodes[i])
-	return out
+	return TeamQueriesRef.units_near(self, center, radius)
 
 func _units_near(center: Vector2, radius: float) -> Array[int]:
-	var out: Array[int] = []
-	for i in UnitVisual.query_spatial_radius(spatial_unit_grid, spatial_unit_positions, center, radius):
-		out.append(i)
-	return out
+	return TeamQueriesRef.units_near_meta(self, center, radius)
 
 func _get_team_building_ids(team: int) -> Array:
-	var out: Array = []
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and b.team == team and b.stats:
-			out.append(str(b.stats.id))
-	return out
+	return TeamQueriesRef.get_team_building_ids(self, team)
 
 func _update_hud() -> void:
 	if is_instance_valid(unit_inspector):
