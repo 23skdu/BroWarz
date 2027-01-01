@@ -79,6 +79,9 @@ func test_npc_faction_build_and_production_preferences():
 	assert_eq(AI.choose_production_unit(rich, {}, 1, Faction.Id.LUMEN), "lumen_oracle")
 
 func test_faction_doctrines_and_tech_priorities():
+	# Doctrine tables live in AiDoctrine; AI.doctrine delegates to them.
+	assert_eq(AI.doctrine(Faction.Id.AERODYNE), AiDoctrine.doctrine(Faction.Id.AERODYNE))
+	assert_eq(AiDoctrine.doctrine(-99).get("fortify_pref", ""), "missile_tower")
 	var grave := AI.doctrine(Faction.Id.GRAVEBOUND)
 	var lumen := AI.doctrine(Faction.Id.LUMEN)
 	var vesper := AI.doctrine(Faction.Id.VESPER)

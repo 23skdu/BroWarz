@@ -14,6 +14,7 @@ This directory contains every runtime, tool, and verification script in the proj
 ## Core systems (`scripts/core/`)
 
 - `ai.gd` — Difficulty tables and heuristics for income, targeting, army composition, production, and tactical decisions.
+- `ai_doctrine.gd` — Per-faction AI doctrine parameter tables (retreat/wave/flank/tech preferences) consumed via `AI.doctrine()`.
 - `alliance.gd` — Normalizes team adjacency graphs and handles alliance proposal states, connected sides, merging, and splitting.
 - `building_stats.gd` — Resource defining building identity, HP, costs, footprint, produced unit, build time, HQ flag, and radar range.
 - `building_visual.gd` — Procedural faction-styled building sprite frames used for building thumbnails.
@@ -55,6 +56,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `unit_registry.gd` — Default unit/building stats and queries for transport, worker, builder, producer, scout and sonar capabilities.
 - `unit_stats.gd` — Resource defining unit identity, HP, speed, armor/damage, range, sight, costs, class, stealth, and build ability.
 - `unit_visual.gd` — Procedural faction-styled sprite frames, terrain images, texture caching, LOD, and spatial-grid helpers.
+- `unit_visual_detail.gd` — Per-unit-id detailed sprite painter (match-based) extracted from UnitVisual.
 - `version_info.gd` — Thin accessor for application version and commit SHA from `ProjectSettings`/`build_info.json`.
 - `vision.gd` — Sight, stealth detection, sonar, fog-state, and shared allied-vision checks.
 - `voice_bark.gd` — Deterministic robotic voice-bark catalog, per-weapon SFX resolver, cooldown throttling, and accessible subtitle formatter.

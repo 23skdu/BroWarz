@@ -40,6 +40,21 @@ func test_build_unit_frame_image_all_domains():
 	var img_exp := UnitVisual.build_unit_frame_image(1, UnitVisual.AnimState.EXPLODE, 3, Color.RED, 32)
 	assert_eq(img_exp.get_width(), 32)
 
+func test_detailed_unit_painter_module():
+	# The per-unit painter extracted to UnitVisualDetail draws known ids
+	# (returns true) and rejects unknown ids (false -> fallback domain).
+	var img := Image.create(48, 48, false, Image.FORMAT_RGBA8)
+	var col := Color(0.8, 0.8, 0.8)
+	assert_true(UnitVisualDetail.draw_detailed_unit(
+		img, "riflebot", 0, UnitVisual.AnimState.IDLE, 24,
+		col, col, col, col, col, col, col, col, col, 0, 0))
+	assert_false(UnitVisualDetail.draw_detailed_unit(
+		img, "no_such_unit", 0, UnitVisual.AnimState.IDLE, 24,
+		col, col, col, col, col, col, col, col, col, 0, 0))
+	# End-to-end frames still build through UnitVisual.
+	var frame := UnitVisual.build_unit_frame_image(0, UnitVisual.AnimState.IDLE, 0, Faction.color_of(0), 48, "mbt")
+	assert_eq(frame.get_width(), 48)
+
 func test_high_res_terrain_and_specific_unit_ids():
 	var m := TerrainGenerator.generate_forest(16, 16, 5)
 	var t_img := UnitVisual.build_terrain_map_image(m, 4)
