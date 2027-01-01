@@ -62,7 +62,9 @@ This directory contains every runtime, tool, and verification script in the proj
 - `tutorial.gd` — Pure guided-tutorial step catalog and flag-based progress evaluation (select → train → build → attack-move).
 - `unit_registry.gd` — Default unit/building stats and queries for transport, worker, builder, producer, scout and sonar capabilities.
 - `unit_stats.gd` — Resource defining unit identity, HP, speed, armor/damage, range, sight, costs, class, stealth, and build ability.
-- `unit_visual.gd` — Procedural faction-styled sprite frames, terrain images, texture caching, LOD, and spatial-grid helpers.
+- `ai_production.gd` — AI counter-pick production, next-building selection and tech-node choice extracted from ai.gd.
+- `terrain_image.gd` — Terrain base colors and detailed terrain-map rasterization extracted from unit_visual.gd.
+- `unit_visual.gd` — Procedural faction-styled sprite frames, texture caching, LOD, and spatial-grid helpers.
 - `unit_visual_detail.gd` — Per-unit-id detailed sprite painter (match-based) extracted from UnitVisual.
 - `version_info.gd` — Thin accessor for application version and commit SHA from `ProjectSettings`/`build_info.json`.
 - `vision.gd` — Sight, stealth detection, sonar, fog-state, and shared allied-vision checks.
@@ -85,6 +87,8 @@ This directory contains every runtime, tool, and verification script in the proj
 - `spawn_service.gd` — Match setup extracted from game.gd: economy init, starting bases, HQ tile resolution, entity spawns, placement search, deposit claiming.
 - `map_editor.gd` — Node2D editor for painting terrain, HQ spawns, and deposits, with validation, save/load/share-code, and test-play workflows.
 - `map_editor_ui.gd` — Editor UI construction (top bar, tool rail, inspector pane, dialogs) extracted from map_editor.gd.
+- `map_editor_files.gd` — Editor file workflows (save/load dialogs, share codes, discard guards, test play) extracted from map_editor.gd.
+- `match_renderer.gd`, `match_end_service.gd`, `terrain_setup.gd`, `team_queries.gd`, `lockstep_service.gd`, `scene_lifecycle.gd` — _draw rendering, win/stats resolution, terrain setup, team/spatial queries, lockstep checksums and _ready/_exit_tree lifecycle extracted from game.gd (which is now under lint limits with no exemption).
 - `match_loader.gd` — Quicksave/load orchestration (save assembly, validation, snapshot replay, transient reset, saved-map install, deposit spawning) extracted from game.gd.
 - `unit.gd` — CharacterBody2D unit handling hex movement/orders, combat, animation, transports, cloaking, EMP, repair, and building capture.
 - `vfx_layer.gd` — Pooled hit-spark/smoke particles, weapon tracers, and explosion VFX state (extracted from game.gd; game aliases its arrays).
