@@ -304,6 +304,9 @@ static func sanitize_command(raw: Variant) -> Dictionary:
 					out["attack_move"] = am if (am is bool) else true
 					if d.has("formation"):
 						out["formation"] = clampi(_opt_int(d, "formation", 1), 0, 3)
+				if ctype in ["move", "patrol"]:
+					var qv = d.get("queue", false)
+					out["queue"] = qv if (qv is bool) else false
 		"chat":
 			var msg := sanitize_chat(d.get("text", null))
 			if msg.is_empty():

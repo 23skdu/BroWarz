@@ -15,6 +15,7 @@ var hex_path: Array[Vector2] = []
 var path_index: int = 0
 var attack_move: bool = false
 var hold_position: bool = false
+var order_queue: Array = [] # queued {pos, attack_move} orders behind the current one
 var patrol_points: Array[Vector2] = []
 var patrol_index: int = 0
 var patrol_active: bool = false
@@ -432,7 +433,10 @@ func _physics_process(delta):
 				attack_move = false
 				velocity = Vector2.ZERO
 				hex_path.clear()
-				if patrol_active and patrol_points.size() >= 2:
+				if not patrol_active and not order_queue.is_empty():
+					var nxt: Dictionary = order_queue.pop_front()
+					move_to(nxt.get("pos", global_position), bool(nxt.get("attack_move", true)), false)
+				elif patrol_active and patrol_points.size() >= 2:
 					patrol_index = (patrol_index + 1) % patrol_points.size()
 					move_to(patrol_points[patrol_index], true, false)
 			else:
@@ -726,13 +730,19 @@ func _nearest_enemy() -> Node2D:
 			best_chase = b
 	return best_in_range if best_in_range != null else best_chase
 
-func move_to(pos: Vector2, is_attack_move: bool = false, clear_orders: bool = true, clear_focus: bool = true) -> void:
+func move_to(pos: Vector2, is_attack_move: bool = false, clear_orders: bool = true, clear_focus: bool = true, append_order: bool = false) -> void:
 	if is_exploding:
+		return
+	if append_order and (has_target or not order_queue.is_empty()):
+		# Shift-queued order: park it behind the current one; it becomes
+		# active when the current path completes (see _physics_process).
+		order_queue.append({"pos": pos, "attack_move": is_attack_move})
 		return
 	if clear_orders:
 		patrol_active = false
 		patrol_points.clear()
 		guard_active = false
+		order_queue.clear()
 	if clear_focus:
 		focus_target = null
 	has_target = true
@@ -753,15 +763,21 @@ func attack_specific(target: Node2D) -> void:
 		return
 	focus_target = target
 	_focus_repath_timer = 0.0
+	order_queue.clear()
 	move_to(target.global_position, true, false, false)
 
-func patrol_to(destination: Vector2) -> void:
+func patrol_to(destination: Vector2, append_point: bool = false) -> void:
 	if is_exploding:
+		return
+	if append_point and patrol_active and patrol_points.size() >= 2:
+		# Multi-point patrol: add the point to the existing loop.
+		patrol_points.append(destination)
 		return
 	patrol_points = [global_position, destination]
 	patrol_index = 1
 	patrol_active = true
 	guard_active = false
+	order_queue.clear()
 	hold_position = false
 	move_to(destination, true, false)
 
@@ -772,6 +788,7 @@ func guard_at(anchor: Vector2) -> void:
 	guard_active = true
 	patrol_active = false
 	patrol_points.clear()
+	order_queue.clear()
 	hold_position = false
 	move_to(anchor, true, false)
 
@@ -820,6 +837,7 @@ func stop_command() -> void:
 	patrol_active = false
 	patrol_points.clear()
 	guard_active = false
+	order_queue.clear()
 	hex_path.clear()
 	path_index = 0
 	focus_target = null

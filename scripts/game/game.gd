@@ -958,7 +958,7 @@ func _on_minimap_camera(world_pos: Vector2) -> void:
 		camera.position = _clamp_camera(world_pos)
 
 func _on_minimap_order(world_pos: Vector2) -> void:
-	_issue_move_order(world_pos, Input.is_key_pressed(int(SettingsManager.hotkey("cmd_attack_move"))))
+	_issue_move_order(world_pos, Input.is_key_pressed(int(SettingsManager.hotkey("cmd_attack_move"))), Input.is_key_pressed(KEY_SHIFT))
 
 func _on_minimap_ping(world_pos: Vector2) -> void:
 	# Pings travel the host pipeline like every other order so all peers
@@ -1322,8 +1322,13 @@ func _unhandled_input(event):
 				var payload := {"type": action, "target_x": world_pos.x, "target_y": world_pos.y}
 				if action in ["sonar_buoy", "patrol", "guard"]:
 					payload["unit_ids"] = _selected_unit_ids()
+				if action == "patrol":
+					# Shift-click appends another patrol point and keeps
+					# the targeting mode armed for the next click.
+					payload["queue"] = Input.is_key_pressed(KEY_SHIFT)
 				submit_player_command(payload)
-				pending_target_action = ""
+				if not (action == "patrol" and Input.is_key_pressed(KEY_SHIFT)):
+					pending_target_action = ""
 				return
 			if event.pressed:
 				drag_selecting = true
@@ -1364,7 +1369,7 @@ func _unhandled_input(event):
 						"target_x": world_pos.x, "target_y": world_pos.y,
 					})
 				else:
-					_issue_move_order(world_pos, Input.is_key_pressed(int(SettingsManager.hotkey("cmd_attack_move"))))
+					_issue_move_order(world_pos, Input.is_key_pressed(int(SettingsManager.hotkey("cmd_attack_move"))), Input.is_key_pressed(KEY_SHIFT))
 	elif event is InputEventMouseMotion and drag_selecting:
 		drag_current = _world_mouse_pos(event.position)
 		queue_redraw()
@@ -1411,7 +1416,7 @@ func _complete_selection(start_p: Vector2, end_p: Vector2, additive: bool, doubl
 	if not selected_units.is_empty():
 		AudioManager.play_bark("select", GameManager.faction_for_team(GameManager.local_team))
 
-func _issue_move_order(target: Vector2, is_attack_move: bool = true) -> void:
+func _issue_move_order(target: Vector2, is_attack_move: bool = true, queued: bool = false) -> void:
 	var ids := _selected_unit_ids()
 	if ids.is_empty():
 		return
@@ -1420,6 +1425,7 @@ func _issue_move_order(target: Vector2, is_attack_move: bool = true) -> void:
 		"target_x": target.x, "target_y": target.y,
 		"attack_move": is_attack_move,
 		"formation": formation_style,
+		"queue": queued,
 	}
 	if submit_player_command(cmd):
 		AudioManager.play_bark(
@@ -1761,17 +1767,19 @@ func apply_command(cmd: Dictionary, internal: bool = false) -> bool:
 				centroid /= float(units.size())
 				var style := int(cmd.get("formation", formation_style))
 				var offsets := Formation.tactical_offsets(roles, target - centroid, style, 28.0)
+				var queued := bool(cmd.get("queue", false))
 				for i in range(units.size()):
-					units[i].move_to(target + offsets[i], am)
+					units[i].move_to(target + offsets[i], am, true, true, queued)
 			ok = not units.is_empty()
 		"patrol":
 			var p_target := _cmd_world_target(cmd)
 			var p_units := _command_units(team, cmd)
 			if p_target != Vector2.INF and not p_units.is_empty():
 				var p_offsets := Formation.grid_offsets(p_units.size(), 28.0)
+				var p_queued := bool(cmd.get("queue", false))
 				for i in range(p_units.size()):
 					if p_units[i].has_method("patrol_to"):
-						p_units[i].patrol_to(p_target + p_offsets[i])
+						p_units[i].patrol_to(p_target + p_offsets[i], p_queued)
 					else:
 						p_units[i].move_to(p_target + p_offsets[i], true)
 				ok = true
@@ -1921,6 +1929,12 @@ func _record_replay_command(cmd: Dictionary, ctype: String, team: int) -> void:
 		c.build_type = "%d,%d,%d" % [int(bpos.x), int(bpos.y), 1 if bool(cmd.get("reset", false)) else 0]
 	if ctype == "cancel_queue":
 		c.build_type = str(int(cmd.get("index", -1)))
+	if ctype == "move":
+		# Preserve formation + shift-queue through replay (build_type was
+		# unused for moves); old replays have "" and decode as defaults.
+		c.build_type = "%d,%d" % [int(cmd.get("formation", formation_style)), 1 if bool(cmd.get("queue", false)) else 0]
+	if ctype == "patrol":
+		c.build_type = "q%d" % (1 if bool(cmd.get("queue", false)) else 0)
 	var ids: Array = cmd.get("unit_ids", [])
 	# Non-unit orders must not inherit whatever happened to be selected.
 	if ids.is_empty() and ctype in ["move", "patrol", "guard", "hold", "stop", "embark", "disembark"]:
@@ -2320,6 +2334,13 @@ func stop_live_replay() -> void:
 	live_replay_active = false
 	live_replay = null
 
+## Decode the "formation,queue" replay extras written by _record_replay_command.
+func _decode_move_replay_extras(encoded: String, d: Dictionary) -> void:
+	var parts := encoded.split(",")
+	if parts.size() >= 2 and parts[0].is_valid_int() and parts[1].is_valid_int():
+		d["formation"] = clampi(int(parts[0]), 0, 3)
+		d["queue"] = parts[1] == "1"
+
 func _command_to_dict(c: Command) -> Dictionary:
 	var d: Dictionary = {"team": c.player_id, "unit_ids": Array(c.unit_ids)}
 	if c.target_pos != Vector2.ZERO:
@@ -2331,12 +2352,16 @@ func _command_to_dict(c: Command) -> Dictionary:
 		Command.Type.MOVE:
 			d["type"] = "move"
 			d["attack_move"] = false
+			_decode_move_replay_extras(c.build_type, d)
 		Command.Type.ATTACK:
 			d["type"] = "attack"
 		Command.Type.ATTACK_MOVE:
 			d["type"] = "move"
 			d["attack_move"] = true
-		Command.Type.PATROL: d["type"] = "patrol"
+			_decode_move_replay_extras(c.build_type, d)
+		Command.Type.PATROL:
+			d["type"] = "patrol"
+			d["queue"] = c.build_type == "q1"
 		Command.Type.GUARD: d["type"] = "guard"
 		Command.Type.HOLD: d["type"] = "hold"
 		Command.Type.STOP: d["type"] = "stop"

@@ -191,3 +191,11 @@ func test_sanitize_rally_cancel_queue_and_ping_commands():
 	assert_true(NetSecurity.sanitize_command({
 		"type": "attack", "seq": 39, "target_x": 300.0, "target_y": 400.0,
 	}).is_empty())
+	var queued_move := NetSecurity.sanitize_command({
+		"type": "move", "seq": 40, "unit_ids": [5], "target_x": 100.0, "target_y": 100.0, "queue": true,
+	})
+	assert_true(bool(queued_move["queue"]))
+	var plain_move := NetSecurity.sanitize_command({
+		"type": "move", "seq": 41, "unit_ids": [5], "target_x": 100.0, "target_y": 100.0, "queue": "yes",
+	})
+	assert_false(bool(plain_move["queue"]))

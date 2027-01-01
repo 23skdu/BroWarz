@@ -937,6 +937,63 @@ func test_targeted_attack_focus_fire_and_stop_clears_hold():
 	assert_true(game.apply_command({"type": "stop", "team": 0, "unit_ids": [shooter.net_id]}))
 	assert_false(bool(shooter.hold_position))
 
+func test_shift_queued_orders_and_multipoint_patrol():
+	var game := _new_game()
+	var hq: Node2D = game._find_team_hq(0)
+	var unit: Node2D = game._spawn_unit_by_id("riflebot", hq.global_position + Vector2(80, 0), 0)
+	var dest_a: Vector2 = hq.global_position + Vector2(160, 0)
+	var dest_b: Vector2 = hq.global_position + Vector2(80, 160)
+	assert_true(game.apply_command({
+		"type": "move", "team": 0, "unit_ids": [unit.net_id],
+		"target_x": dest_a.x, "target_y": dest_a.y, "attack_move": false,
+	}))
+	assert_true(bool(unit.has_target))
+	assert_true(game.apply_command({
+		"type": "move", "team": 0, "unit_ids": [unit.net_id],
+		"target_x": dest_b.x, "target_y": dest_b.y, "attack_move": true, "queue": true,
+	}))
+	assert_eq(unit.order_queue.size(), 1)
+	assert_eq(unit.order_queue[0]["pos"], dest_b)
+	# Completing the current path activates the queued order.
+	unit.global_position = dest_a
+	unit.hex_path.assign([dest_a])
+	unit.path_index = 0
+	unit.target_pos = dest_a
+	unit._physics_process(0.016)
+	assert_eq(unit.order_queue.size(), 0)
+	assert_true(bool(unit.has_target), "queued order must become active on completion")
+	# Replay encoding preserves formation+queue for moves.
+	var mv_cmd := Command.from_dict(game.replay_log.commands[game.replay_log.command_count() - 1])
+	assert_eq(mv_cmd.type, Command.Type.ATTACK_MOVE)
+	var mv_back: Dictionary = game._command_to_dict(mv_cmd)
+	assert_true(bool(mv_back.get("queue", false)))
+
+	# Multi-point patrol: first order sets the loop, queued orders append.
+	var p1: Vector2 = hq.global_position + Vector2(200, 40)
+	var p2: Vector2 = hq.global_position + Vector2(200, 200)
+	var p3: Vector2 = hq.global_position + Vector2(40, 200)
+	assert_true(game.apply_command({
+		"type": "patrol", "team": 0, "unit_ids": [unit.net_id],
+		"target_x": p1.x, "target_y": p1.y,
+	}))
+	assert_eq(unit.patrol_points.size(), 2)
+	assert_true(game.apply_command({
+		"type": "patrol", "team": 0, "unit_ids": [unit.net_id],
+		"target_x": p2.x, "target_y": p2.y, "queue": true,
+	}))
+	assert_true(game.apply_command({
+		"type": "patrol", "team": 0, "unit_ids": [unit.net_id],
+		"target_x": p3.x, "target_y": p3.y, "queue": true,
+	}))
+	assert_eq(unit.patrol_points.size(), 4)
+	assert_eq(unit.patrol_points[2], p2)
+	assert_eq(unit.patrol_points[3], p3)
+	# Stop clears patrol loop and any queued orders.
+	assert_true(game.apply_command({"type": "stop", "team": 0, "unit_ids": [unit.net_id]}))
+	assert_eq(unit.order_queue.size(), 0)
+	assert_eq(unit.patrol_points.size(), 0)
+	assert_false(bool(unit.patrol_active))
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]
