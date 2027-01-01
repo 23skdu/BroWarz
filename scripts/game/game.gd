@@ -12,6 +12,7 @@ const CampaignRef := preload("res://scripts/core/campaign.gd")
 const ChatPanelRef := preload("res://scripts/ui/chat_panel.gd")
 const VfxLayerRef := preload("res://scripts/game/vfx_layer.gd")
 const MatchSaveRef := preload("res://scripts/core/match_save.gd")
+const AiTacticsRef := preload("res://scripts/core/ai_tactics.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -3933,81 +3934,65 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 		if is_instance_valid(b) and not b.is_exploding and int(b.team) == ai_team:
 			friendly_buildings.append(b)
 
-	var enemy_near_base := 0
-	var closest_intruder: Node2D = null
-	var best_intruder_score := -INF
-	var hq_under_attack := false
+	var enemy_entries: Array = []
 	for eu in enemy_units:
-		var d_hq: float = eu.global_position.distance_to(ai_base_pos)
-		var threatens := d_hq <= 340.0
-		if d_hq <= 240.0:
-			hq_under_attack = true
-		if not threatens:
-			for fb in friendly_buildings:
-				if eu.global_position.distance_to(fb.global_position) <= 240.0:
-					threatens = true
-					break
-		if threatens:
-			enemy_near_base += 1
-			var threat_val: float = float(eu.stats.base_damage if eu.stats else 12) * 4.0 - d_hq * 0.25
-			if threat_val > best_intruder_score:
-				best_intruder_score = threat_val
-				closest_intruder = eu
+		enemy_entries.append({"pos": eu.global_position, "base_damage": int(eu.stats.base_damage) if eu.stats else 12})
+	var friendly_positions: Array = []
+	for fb in friendly_buildings:
+		friendly_positions.append(fb.global_position)
+	var threat: Dictionary = AiTacticsRef.threat_scan(enemy_entries, friendly_positions, ai_base_pos)
+	var enemy_near_base: int = int(threat["enemy_near_base"])
+	var closest_intruder: Node2D = enemy_units[int(threat["closest_index"])] if int(threat["closest_index"]) >= 0 else null
+	var hq_under_attack: bool = bool(threat["hq_under_attack"])
 
-	# 5. Partition friendly units by combined-arms role.
-	var workers: Array = []
-	var scouts: Array = []
-	var combat_units: Array = []
-	var naval_units: Array = []
-	var anti_air_units: Array = []
-	var standoff_units: Array = []
-	var raider_units: Array = []
-	var vanguard_units: Array = []
-	var repair_positions: Array = []
-	var own_power := 0.0
-
+	# 5. Partition friendly units by combined-arms role (AiTactics).
+	var unit_entries: Array = []
+	var valid_units: Array = []
 	for u in ai_units:
-		if u.stats == null:
-			continue
-		var role := AI.unit_role(String(u.stats.id), int(u.stats.unit_class), float(u.stats.range_px), bool(u.stats.stealth))
-		match role:
-			"worker":
-				workers.append(u)
-				repair_positions.append(u.global_position)
-			"scout":
-				scouts.append(u)
-			_:
-				combat_units.append(u)
-				own_power += AI.unit_combat_power(
-					float(u.hp), float(u.stats.base_damage), float(u.stats.range_px), int(u.stats.unit_class)
-				)
-				match role:
-					"naval": naval_units.append(u)
-					"anti_air": anti_air_units.append(u)
-					"standoff": standoff_units.append(u)
-					"raider": raider_units.append(u)
-					_: vanguard_units.append(u)
+		if u.stats != null:
+			valid_units.append(u)
+			unit_entries.append({
+				"id": String(u.stats.id), "unit_class": int(u.stats.unit_class),
+				"range_px": float(u.stats.range_px), "stealth": bool(u.stats.stealth),
+				"hp": float(u.hp), "base_damage": float(u.stats.base_damage),
+				"pos": u.global_position,
+			})
+	var part: Dictionary = AiTacticsRef.partition_roles(unit_entries)
+	var by_index := func(indices: Array) -> Array:
+		var picked: Array = []
+		for idx in indices:
+			picked.append(valid_units[idx])
+		return picked
+	var workers: Array = by_index.call(part["workers"])
+	var scouts: Array = by_index.call(part["scouts"])
+	var combat_units: Array = by_index.call(part["combat"])
+	var naval_units: Array = by_index.call(part["naval"])
+	var anti_air_units: Array = by_index.call(part["anti_air"])
+	var standoff_units: Array = by_index.call(part["standoff"])
+	var raider_units: Array = by_index.call(part["raider"])
+	var vanguard_units: Array = by_index.call(part["vanguard"])
+	var repair_positions: Array = part["repair_positions"]
+	var own_power: float = float(part["own_power"])
 
-	var enemy_power := 0.0
+	var enemy_power_entries: Array = []
 	for eu in enemy_units:
 		if is_instance_valid(eu) and eu.stats != null:
-			enemy_power += AI.unit_combat_power(
-				float(eu.hp), float(eu.stats.base_damage), float(eu.stats.range_px), int(eu.stats.unit_class)
-			)
+			enemy_power_entries.append({
+				"hp": float(eu.hp), "base_damage": float(eu.stats.base_damage),
+				"range_px": float(eu.stats.range_px), "unit_class": int(eu.stats.unit_class),
+			})
+	var enemy_building_ids: Array = []
 	for eb in enemy_buildings:
-		if is_instance_valid(eb) and eb.stats != null and String(eb.stats.id) in AI.DEFENSE_BUILDINGS:
-			enemy_power += 140.0
+		if is_instance_valid(eb) and eb.stats != null:
+			enemy_building_ids.append(String(eb.stats.id))
+	var enemy_power: float = AiTacticsRef.force_power(enemy_power_entries, enemy_building_ids, AI.DEFENSE_BUILDINGS)
 
 	# Drop stale cooldown keys for units that died since the previous tick.
 	var live_keys: Dictionary = {}
 	for u in ai_units:
 		live_keys[int(u.get_instance_id())] = true
-	for key in (state["retreat_until"] as Dictionary).keys():
-		if not live_keys.has(key):
-			(state["retreat_until"] as Dictionary).erase(key)
-	for key in (state["order_until"] as Dictionary).keys():
-		if not live_keys.has(key):
-			(state["order_until"] as Dictionary).erase(key)
+	AiTacticsRef.prune_dead_keys(live_keys, state["retreat_until"])
+	AiTacticsRef.prune_dead_keys(live_keys, state["order_until"])
 
 	var wave_size := AI.attack_wave_threshold(difficulty, elapsed_time / 60.0, spectator, ai_fac)
 	if enemy_near_base == 0 and elapsed_time < AI.rally_grace(difficulty, spectator):
