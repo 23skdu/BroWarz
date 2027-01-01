@@ -9,6 +9,7 @@ const DedicatedArgsRef := preload("res://scripts/core/dedicated_args.gd")
 const LobbyStagingRef := preload("res://scripts/core/lobby_staging.gd")
 const LobbyLifecycleRef := preload("res://scripts/core/lobby_lifecycle.gd")
 const RtcTransportRef := preload("res://scripts/game/rtc_transport.gd")
+const MatchStartRef := preload("res://scripts/game/match_start.gd")
 
 # Secure P2P session manager: lobby handshake, host-authoritative command
 # validation, rate limiting, replay protection, disconnect grace, host
@@ -675,7 +676,7 @@ func _cli_match_ready() -> void:
 	if not lobby.has_player(sender) or not LobbyLifecycleRef.is_peer_connected(lobby, sender):
 		return
 	_match_ready[sender] = true
-	_if_all_ready_begin_webrtc_or_finish()
+	MatchStartRef.if_all_ready(self)
 
 ## Host-initiated lobby kick (UI entry point). On the host this kicks
 ## immediately; elsewhere it asks the host via the validated _cli_kick
@@ -747,13 +748,13 @@ func _srv_welcome(snap: Dictionary, token: String) -> void:
 		state = State.LOBBY
 	elif lobby.phase == LobbyState.Phase.STARTING:
 		state = State.LOBBY
-		_stage_from_lobby()
+		MatchStartRef.stage_from_lobby(self)
 		_cli_match_ready.rpc_id(1)
 	else:
 		state = State.MATCH
-		_stage_from_lobby()
+		MatchStartRef.stage_from_lobby(self)
 		if not _has_game():
-			_enter_match()
+			MatchStartRef.enter_match(self)
 	connected_to_lobby.emit()
 
 @rpc("authority", "call_remote", "reliable")
@@ -777,7 +778,7 @@ func _srv_sync(snap: Dictionary) -> void:
 	var previous_phase := lobby.phase
 	LobbyLifecycleRef.apply_snapshot_to(lobby, snap)
 	if previous_phase != lobby.phase and lobby.phase == LobbyState.Phase.STARTING:
-		_on_match_starting()
+		MatchStartRef.on_match_starting(self)
 	elif lobby.phase == LobbyState.Phase.LOBBY and state == State.MATCH:
 		state = State.LOBBY
 	lobby_changed.emit()
@@ -813,8 +814,8 @@ func _srv_begin_match() -> void:
 	if _manual_pure_guest:
 		if _rtc != null and not _rtc_promoted and RtcTransportRef.all_rtc_connected(self):
 			RtcTransportRef.promote_rtc(self)
-		_stage_from_lobby()
-	_enter_match()
+		MatchStartRef.stage_from_lobby(self)
+	MatchStartRef.enter_match(self)
 
 @rpc("authority", "call_remote", "reliable")
 func _srv_rtc(from_id: int, kind: String, payload: Dictionary) -> void:
@@ -861,7 +862,7 @@ func _cli_rtc_ready() -> void:
 	if not LobbyLifecycleRef.is_peer_connected(lobby, sender):
 		return
 	_rtc_remote_ready[sender] = true
-	_if_all_ready_begin_webrtc_or_finish()
+	MatchStartRef.if_all_ready(self)
 
 @rpc("any_peer", "call_remote", "reliable")
 func _cli_rtc_abort() -> void:
@@ -879,62 +880,12 @@ func _cli_rtc_abort() -> void:
 # Match start sequencing
 # =====================================================================
 
-func _on_match_starting() -> void:
-	_stage_from_lobby()
-	if not is_host():
-		_cli_match_ready.rpc_id(1)
-
-## Copy host-pinned match settings into GameManager (single source of truth).
 func _stage_match_settings() -> void:
 	LobbyStagingRef.stage_match_settings(lobby, lobby.team_of(_my_id()), _my_id() if GameManager.is_dedicated_server else -1)
 
-func _stage_from_lobby() -> void:
-	_stage_match_settings()
-	if (
-		lobby.phase == LobbyState.Phase.STARTING
-		and _wants_rtc()
-		and not is_host() and _rtc == null and not _rtc_failed and not _rtc_promoted
-	):
-		RtcTransportRef.begin_webrtc_client(self)
-
-func _if_all_ready_begin_webrtc_or_finish() -> void:
-	if state != State.HOSTING or lobby.phase != LobbyState.Phase.STARTING:
-		return
-	for pid in lobby.connected_ids():
-		if not _match_ready.has(pid):
-			return
-	if _wants_rtc():
-		if _rtc == null and not _rtc_failed:
-			RtcTransportRef.begin_webrtc_host(self)
-			return
-		if not _rtc_failed and not RtcTransportRef.all_rtc_connected(self):
-			return
-		if _rtc != null:
-			if _has_peer():
-				_srv_promote.rpc()
-			RtcTransportRef.promote_rtc(self)
-	_finish_start()
-
 func _finish_start() -> void:
-	if not _i_am_server() or lobby.phase != LobbyState.Phase.STARTING:
-		return
-	lobby.mark_in_match()
-	state = State.MATCH
-	_schedule_sync()
-	_stage_match_settings()
-	if _has_peer():
-		_srv_begin_match.rpc()
-	_enter_match()
+	MatchStartRef.finish_start(self)
 
-func _enter_match() -> void:
-	state = State.MATCH
-	if lobby.host_id == _my_id() and _i_am_server():
-		_schedule_sync()
-	if not _has_game():
-		SceneManager.goto_scene("res://scenes/game.tscn")
-
-## Host-pinned alliance graph forwarded to the match. FFA remains empty;
-## paired sides group teams 0+2 and 1+3 when four teams are in play.
 func _net_alliances() -> Dictionary:
 	return LobbyStagingRef.net_alliances(lobby)
 
@@ -1054,16 +1005,6 @@ func start_manual_host(pname: String = "Host") -> Error:
 ## Pure-mode match finish on the host: stage, then send begin-match
 ## over the promoted RTC peer shortly after promotion (the guest
 ## needs frames to promote its own end before RPCs can land).
-func _finish_start_pure() -> bool:
-	if not _manual_pure_host or int(lobby.phase) != int(LobbyState.Phase.STARTING):
-		return false
-	lobby.mark_in_match()
-	state = State.MATCH
-	_stage_match_settings()
-	_pure_begin_at_ms = _now() + 500.0
-	_enter_match()
-	return true
-
 func _on_rtc_sdp(type: String, sdp: String, pid: int) -> void:
 	RtcTransportRef.on_rtc_sdp(self, type, sdp, pid)
 
