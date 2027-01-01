@@ -26,6 +26,9 @@ extends Resource
 @export var native_faction: int = -1
 ## Population slots this unit consumes against the team's food-derived cap.
 @export var pop_cost: int = 1
+## Seconds between shots (per-hull fire rate; artillery/battleships are
+## deliberately slower than the old universal 0.8s).
+@export var cooldown: float = 0.8
 
 func cost_dict() -> Dictionary:
 	return {"oil": cost_oil, "iron": cost_iron, "geo": cost_geo, "food": cost_food}

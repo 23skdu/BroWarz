@@ -171,7 +171,7 @@ func populate_defaults() -> void:
 	_add_u("heavybot", "Heavybot", 180, 95.0, Damage.ArmorClass.LIGHT, Damage.DamageType.KINETIC, 18, 190.0, 260.0, 10, 80, 0, 35, 4.0, 6, false, false)
 	_add_u("sapperbot", "Sapperbot", 110, 135.0, Damage.ArmorClass.LIGHT, Damage.DamageType.EXPLOSIVE, 35, 100.0, 250.0, 20, 70, 0, 25, 4.0, 0, false, true)
 	_add_u("stealthbot", "Stealthbot", 85, 150.0, Damage.ArmorClass.UNARMORED, Damage.DamageType.ENERGY, 26, 170.0, 340.0, 30, 75, 20, 30, 4.5, 0, true, false)
-	_add_u("sniperbot", "Sniperbot", 80, 115.0, Damage.ArmorClass.UNARMORED, Damage.DamageType.KINETIC, 40, 340.0, 380.0, 25, 90, 10, 30, 5.0, 0, false, false)
+	_add_u("sniperbot", "Sniperbot", 80, 115.0, Damage.ArmorClass.UNARMORED, Damage.DamageType.KINETIC, 40, 340.0, 380.0, 25, 90, 10, 30, 5.0, 0, false, false, false, -1, 1.9)
 	_add_u("rocketbot", "Rocketbot", 105, 115.0, Damage.ArmorClass.LIGHT, Damage.DamageType.EXPLOSIVE, 28, 230.0, 280.0, 25, 85, 0, 30, 4.0, 0, false, false)
 	# Sapperbot is the unified worker role (sapper/engineer/medic merged);
 	# engineerbot/medicbot/adv_engineerbot are compatibility aliases.
@@ -182,36 +182,36 @@ func populate_defaults() -> void:
 	_add_u("light_mech", "Light Mech", 260, 145.0, Damage.ArmorClass.MEDIUM, Damage.DamageType.KINETIC, 22, 210.0, 310.0, 60, 120, 20, 20, 5.5, 1, false, false)
 	# Vehicles & Heavy Mechs (Part 9)
 	_add_u("light_tank", "Light Tank", 280, 140.0, Damage.ArmorClass.MEDIUM, Damage.DamageType.EXPLOSIVE, 26, 220.0, 300.0, 60, 130, 0, 20, 5.5, 1, false, false)
-	_add_u("mbt", "Main Battle Tank", 420, 115.0, Damage.ArmorClass.HEAVY, Damage.DamageType.EXPLOSIVE, 42, 250.0, 300.0, 90, 180, 20, 25, 7.0, 1, false, false)
-	_add_u("heavy_tank", "Heavy Tank", 580, 90.0, Damage.ArmorClass.HEAVY, Damage.DamageType.EXPLOSIVE, 58, 260.0, 290.0, 120, 240, 40, 30, 8.5, 1, false, false)
-	_add_u("artillery", "Self-Propelled Artillery", 240, 85.0, Damage.ArmorClass.MEDIUM, Damage.DamageType.EXPLOSIVE, 65, 420.0, 320.0, 100, 190, 30, 25, 8.0, 1, false, false)
+	_add_u("mbt", "Main Battle Tank", 420, 115.0, Damage.ArmorClass.HEAVY, Damage.DamageType.EXPLOSIVE, 42, 250.0, 300.0, 90, 180, 20, 25, 7.0, 1, false, false, false, -1, 1.3)
+	_add_u("heavy_tank", "Heavy Tank", 580, 90.0, Damage.ArmorClass.HEAVY, Damage.DamageType.EXPLOSIVE, 58, 260.0, 290.0, 120, 240, 40, 30, 8.5, 1, false, false, false, -1, 1.6)
+	_add_u("artillery", "Self-Propelled Artillery", 240, 85.0, Damage.ArmorClass.MEDIUM, Damage.DamageType.EXPLOSIVE, 65, 420.0, 320.0, 100, 190, 30, 25, 8.0, 1, false, false, false, -1, 2.4)
 	_add_u("aa_vehicle", "Anti-Air Vehicle", 260, 130.0, Damage.ArmorClass.MEDIUM, Damage.DamageType.KINETIC, 30, 300.0, 360.0, 75, 140, 20, 20, 6.0, 1, false, false)
-	_add_u("heavy_mech", "Heavy Killer Mech", 850, 85.0, Damage.ArmorClass.HEAVY, Damage.DamageType.ENERGY, 85, 290.0, 360.0, 180, 320, 140, 40, 11.0, 7, false, false)
-	_add_u("siege_mech", "Siege Mech", 650, 75.0, Damage.ArmorClass.HEAVY, Damage.DamageType.THERMAL, 95, 450.0, 360.0, 160, 280, 160, 40, 11.0, 7, false, false)
+	_add_u("heavy_mech", "Heavy Killer Mech", 850, 85.0, Damage.ArmorClass.HEAVY, Damage.DamageType.ENERGY, 85, 290.0, 360.0, 180, 320, 140, 40, 11.0, 7, false, false, false, -1, 2.0)
+	_add_u("siege_mech", "Siege Mech", 650, 75.0, Damage.ArmorClass.HEAVY, Damage.DamageType.THERMAL, 95, 450.0, 360.0, 160, 280, 160, 40, 11.0, 7, false, false, false, -1, 2.8)
 	# Naval & Submarines (Part 10)
 	_add_u("patrol_boat", "Patrol Sea Drone", 240, 150.0, Damage.ArmorClass.NAVAL, Damage.DamageType.KINETIC, 22, 230.0, 320.0, 50, 110, 0, 15, 5.0, 2, false, false)
-	_add_u("corvette", "Missile Corvette", 420, 120.0, Damage.ArmorClass.NAVAL, Damage.DamageType.EXPLOSIVE, 46, 320.0, 350.0, 100, 200, 30, 25, 7.5, 2, false, false)
-	_add_u("attack_sub", "Attack Submarine", 320, 115.0, Damage.ArmorClass.SUBMERGED, Damage.DamageType.EXPLOSIVE, 52, 270.0, 310.0, 110, 190, 50, 25, 8.0, 2, true, false)
-	_add_u("ballistic_sub", "Ballistic Missile Submarine", 420, 100.0, Damage.ArmorClass.SUBMERGED, Damage.DamageType.EXPLOSIVE, 80, 320.0, 300.0, 180, 260, 120, 35, 12.0, 2, true, false)
+	_add_u("corvette", "Missile Corvette", 420, 120.0, Damage.ArmorClass.NAVAL, Damage.DamageType.EXPLOSIVE, 46, 320.0, 350.0, 100, 200, 30, 25, 7.5, 2, false, false, false, -1, 1.9)
+	_add_u("attack_sub", "Attack Submarine", 320, 115.0, Damage.ArmorClass.SUBMERGED, Damage.DamageType.EXPLOSIVE, 52, 270.0, 310.0, 110, 190, 50, 25, 8.0, 2, true, false, false, -1, 2.0)
+	_add_u("ballistic_sub", "Ballistic Missile Submarine", 420, 100.0, Damage.ArmorClass.SUBMERGED, Damage.DamageType.EXPLOSIVE, 80, 320.0, 300.0, 180, 260, 120, 35, 12.0, 2, true, false, false, -1, 3.2)
 	_add_u("landing_craft", "Landing Craft", 260, 135.0, Damage.ArmorClass.NAVAL, Damage.DamageType.KINETIC, 12, 180.0, 290.0, 40, 100, 0, 15, 5.0, 2, false, false)
 	_add_u("hovercraft", "Eel-Prone Hovercraft", 220, 160.0, Damage.ArmorClass.LIGHT, Damage.DamageType.KINETIC, 18, 210.0, 320.0, 60, 90, 0, 20, 5.0, 4, false, false)
 	# Naval capital ships + frogbots
-	_add_u("cruiser", "Cruiser", 620, 110.0, Damage.ArmorClass.NAVAL, Damage.DamageType.KINETIC, 48, 320.0, 340.0, 150, 260, 40, 30, 9.0, 2, false, false)
-	_add_u("battleship", "Battleship", 980, 85.0, Damage.ArmorClass.NAVAL, Damage.DamageType.EXPLOSIVE, 95, 420.0, 360.0, 220, 380, 120, 45, 14.0, 2, false, false)
+	_add_u("cruiser", "Cruiser", 620, 110.0, Damage.ArmorClass.NAVAL, Damage.DamageType.KINETIC, 48, 320.0, 340.0, 150, 260, 40, 30, 9.0, 2, false, false, false, -1, 1.8)
+	_add_u("battleship", "Battleship", 980, 85.0, Damage.ArmorClass.NAVAL, Damage.DamageType.EXPLOSIVE, 95, 420.0, 360.0, 220, 380, 120, 45, 14.0, 2, false, false, false, -1, 2.2)
 	_add_u("aircraft_carrier", "Aircraft Carrier", 880, 90.0, Damage.ArmorClass.NAVAL, Damage.DamageType.KINETIC, 35, 300.0, 400.0, 200, 360, 140, 40, 13.0, 2, false, false)
 	_add_u("frogbot", "Frogbot (Stealth)", 130, 120.0, Damage.ArmorClass.UNARMORED, Damage.DamageType.EXPLOSIVE, 75, 120.0, 260.0, 40, 80, 30, 20, 5.5, 5, true, false)
 	# Air & Orbital (Part 11)
-	_add_u("scout_drone", "Scout Aerial Drone", 120, 220.0, Damage.ArmorClass.AIR, Damage.DamageType.KINETIC, 10, 190.0, 460.0, 40, 60, 10, 10, 3.5, 3, false, false)
-	_add_u("fighter_drone", "Fighter Drone", 210, 200.0, Damage.ArmorClass.AIR, Damage.DamageType.KINETIC, 32, 260.0, 380.0, 80, 120, 30, 15, 5.5, 3, false, false)
+	_add_u("scout_drone", "Scout Aerial Drone", 120, 220.0, Damage.ArmorClass.AIR, Damage.DamageType.KINETIC, 10, 190.0, 460.0, 40, 60, 10, 10, 3.5, 3, false, false, false, -1, 0.6)
+	_add_u("fighter_drone", "Fighter Drone", 210, 200.0, Damage.ArmorClass.AIR, Damage.DamageType.KINETIC, 32, 260.0, 380.0, 80, 120, 30, 15, 5.5, 3, false, false, false, -1, 0.7)
 	_add_u("bomber_drone", "Bomber Drone", 290, 165.0, Damage.ArmorClass.AIR, Damage.DamageType.EXPLOSIVE, 62, 240.0, 350.0, 110, 160, 50, 20, 7.0, 3, false, false)
-	_add_u("awacs", "AWACS Radar Drone", 260, 175.0, Damage.ArmorClass.AIR, Damage.DamageType.EMP, 15, 240.0, 540.0, 90, 130, 60, 20, 6.5, 3, false, false)
+	_add_u("awacs", "AWACS Radar Drone", 260, 175.0, Damage.ArmorClass.AIR, Damage.DamageType.EMP, 15, 240.0, 540.0, 90, 130, 60, 20, 6.5, 3, false, false, false, -1, 1.7)
 
 	# AI-only faction hulls (factions 4-7). Appended only: save/replay unit ids
 	# for the original roster must keep their existing numeric meaning.
 	# Vesper Ascendancy — aerial saucers, every hull is air class 3.
 	_add_u("ufo_wisp", "UFO Wisp", 140, 250.0, Damage.ArmorClass.AIR, Damage.DamageType.KINETIC, 12, 180.0, 620.0, 40, 60, 10, 0, 3.5, 3, false, false, true, 4)
 	_add_u("ufo_talon", "UFO Talon", 230, 220.0, Damage.ArmorClass.AIR, Damage.DamageType.EXPLOSIVE, 38, 260.0, 420.0, 80, 130, 30, 0, 5.5, 3, false, false, true, 4)
-	_add_u("ufo_nova", "UFO Nova", 300, 170.0, Damage.ArmorClass.AIR, Damage.DamageType.EXPLOSIVE, 68, 240.0, 360.0, 120, 180, 55, 0, 7.5, 3, false, false, true, 4)
+	_add_u("ufo_nova", "UFO Nova", 300, 170.0, Damage.ArmorClass.AIR, Damage.DamageType.EXPLOSIVE, 68, 240.0, 360.0, 120, 180, 55, 0, 7.5, 3, false, false, true, 4, 2.2)
 	# Thalassa Dominion — Atlantean naval hulls, class 2.
 	_add_u("abyssal_trireme", "Abyssal Trireme", 520, 135.0, Damage.ArmorClass.NAVAL, Damage.DamageType.EXPLOSIVE, 44, 340.0, 380.0, 95, 180, 20, 0, 7.0, 2, false, false, true, 5)
 	_add_u("leviathan_carrier", "Leviathan Carrier", 900, 95.0, Damage.ArmorClass.NAVAL, Damage.DamageType.KINETIC, 40, 300.0, 420.0, 190, 340, 120, 0, 13.0, 2, false, false, true, 5)
@@ -219,7 +219,7 @@ func populate_defaults() -> void:
 	# Gravebound Legion — undead infantry and rot-forged heavy mech.
 	_add_u("bone_legionary", "Bone Legionary", 140, 125.0, Damage.ArmorClass.LIGHT, Damage.DamageType.KINETIC, 20, 170.0, 270.0, 15, 55, 0, 20, 3.5, 0, false, false, true, 6)
 	_add_u("ghoul_stalker", "Ghoul Stalker", 100, 170.0, Damage.ArmorClass.UNARMORED, Damage.DamageType.TOXIC, 32, 160.0, 330.0, 25, 70, 15, 35, 4.5, 0, true, false, true, 6)
-	_add_u("lichen_colossus", "Lichen Colossus", 820, 80.0, Damage.ArmorClass.HEAVY, Damage.DamageType.THERMAL, 80, 280.0, 320.0, 160, 290, 130, 60, 11.0, 7, false, false, true, 6)
+	_add_u("lichen_colossus", "Lichen Colossus", 820, 80.0, Damage.ArmorClass.HEAVY, Damage.DamageType.THERMAL, 80, 280.0, 320.0, 160, 290, 130, 60, 11.0, 7, false, false, true, 6, 2.4)
 	# Lumen Cabal — covert Operatives, all-seeing Oracles and armored Enforcers.
 	_add_u("lumen_operative", "Lumen Operative", 110, 160.0, Damage.ArmorClass.LIGHT, Damage.DamageType.ENERGY, 30, 180.0, 360.0, 30, 75, 20, 25, 4.5, 0, true, false, true, 7)
 	_add_u("lumen_oracle", "Lumen Oracle", 220, 185.0, Damage.ArmorClass.AIR, Damage.DamageType.EMP, 18, 280.0, 560.0, 90, 125, 60, 20, 6.5, 3, false, false, true, 7)
@@ -255,7 +255,7 @@ func populate_defaults() -> void:
 func _add_u(
 	id: String, dname: String, hp_v: int, spd: float, armor: int, dmg_t: int, dmg: int,
 	rng: float, sgt: float, oil: int, iron: int, geo: int, food: int, btime: float,
-	uclass: int, stl: bool, bld: bool, ai_only_flag: bool = false, native_fac: int = -1
+	uclass: int, stl: bool, bld: bool, ai_only_flag: bool = false, native_fac: int = -1, cooldown_v: float = 0.8
 ) -> void:
 	var s := UnitStats.new()
 	s.id = id
@@ -276,6 +276,7 @@ func _add_u(
 	# Population slots by class: infantry/frogbots 1, scout/air/hover 2,
 	# vehicles 2, naval hulls 3, heavy infantry 2, apex mechs 5.
 	s.pop_cost = {0: 1, 1: 2, 2: 3, 3: 2, 4: 2, 5: 1, 6: 2, 7: 5}.get(uclass, 1)
+	s.cooldown = cooldown_v
 	s.stealth = stl
 	s.can_build = bld
 	s.ai_only = ai_only_flag

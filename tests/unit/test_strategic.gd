@@ -6,6 +6,9 @@ func test_nuke_radius():
 
 func test_laser_damage():
 	assert_almost_eq(Strategic.orbital_laser_damage(100.0, 500.0), 150.0, 0.001)
+	# Hoarded geothermal caps at +200% (3x base), never beyond.
+	assert_almost_eq(Strategic.orbital_laser_damage(100.0, 100000.0), 300.0, 0.001)
+	assert_almost_eq(Strategic.orbital_laser_damage(100.0, -500.0), 100.0, 0.001)
 
 func test_fallout():
 	assert_true(Strategic.creates_fallout("nuke"))

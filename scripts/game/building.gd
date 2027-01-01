@@ -157,7 +157,11 @@ func _process_turret(delta: float) -> void:
 			fire_flash_timer = 0.22
 			turret_angle = (u.global_position - global_position).angle()
 			var dmg_type := Damage.DamageType.EXPLOSIVE if is_aa else Damage.DamageType.KINETIC
-			var dmg_val := 42.0 if is_aa else 25.0
+			var base_val := 42.0 if is_aa else 25.0
+			# Route through the damage matrix like unit weapons: a Kinetic
+			# turret must deal 0 to submerged hulls, not a flat 25.
+			var target_armor: int = int(u.stats.armor_class) if (u.stats != null and "armor_class" in u.stats) else Damage.ArmorClass.LIGHT
+			var dmg_val := Damage.compute_for_unit(String(stats.id) if stats else "turret", base_val, dmg_type, target_armor)
 			if scene and scene.has_method("spawn_combat_tracer"):
 				scene.spawn_combat_tracer(global_position + Vector2.RIGHT.rotated(turret_angle) * 16.0, u.global_position, dmg_type, team)
 			u.take_damage(dmg_val)
@@ -189,7 +193,7 @@ func _spawn_unit(uid: String) -> void:
 			AudioManager.play_bark("build_complete", GameManager.faction_for_team(team), s.display_name)
 
 func take_damage(amount: float) -> void:
-	if is_exploding:
+	if is_exploding or amount <= 0.0:
 		return
 	hp -= int(maxf(1.0, round(amount)))
 	if hp_bar:

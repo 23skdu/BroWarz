@@ -23,3 +23,14 @@ func test_registry_population_costs_by_class():
 	assert_eq(reg.get_unit("heavy_mech").pop_cost, 5)
 	assert_eq(reg.get_unit("siege_mech").pop_cost, 5)
 	assert_gt(reg.get_unit("fighter_drone").pop_cost, 0)
+
+func test_registry_fire_cooldowns():
+	var reg := UnitRegistry.new()
+	reg.populate_defaults()
+	assert_almost_eq(reg.get_unit("riflebot").cooldown, 0.8, 0.001)
+	assert_gt(reg.get_unit("artillery").cooldown, reg.get_unit("riflebot").cooldown)
+	assert_gt(reg.get_unit("siege_mech").cooldown, reg.get_unit("artillery").cooldown)
+	assert_gt(reg.get_unit("ballistic_sub").cooldown, 3.0)
+	assert_lt(reg.get_unit("scout_drone").cooldown, 0.8)
+	var s := UnitStats.new()
+	assert_almost_eq(s.cooldown, 0.8, 0.001)

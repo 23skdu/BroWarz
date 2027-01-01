@@ -1027,6 +1027,42 @@ func test_building_footprint_freed_on_destruction_and_origin_centered():
 		"target_x": site.x, "target_y": site.y,
 	}), "the freed site must be buildable again")
 
+func test_submerged_immunity_turret_matrix_and_worker_repair_roles():
+	var game := _new_game()
+	# Zero-damage hits are truly zero: Kinetic vs SUBMERGED is a 0.0x matrix
+	# entry and the old 1-HP floor used to chip submarines to death.
+	var sub: Node2D = game._spawn_unit_by_id("attack_sub", Vector2(700, 640), 1)
+	var sub_hp: int = int(sub.hp)
+	sub.take_damage(0.0)
+	assert_eq(int(sub.hp), sub_hp)
+	sub.take_damage(Damage.compute(50.0, Damage.DamageType.KINETIC, Damage.ArmorClass.SUBMERGED))
+	assert_eq(int(sub.hp), sub_hp, "kinetic damage vs submerged must be 0")
+	sub.take_damage(Damage.compute(50.0, Damage.DamageType.EXPLOSIVE, Damage.ArmorClass.SUBMERGED))
+	assert_lt(int(sub.hp), sub_hp)
+
+	# A Kinetic defense turret routed through the matrix also deals 0 to
+	# the submerged hull, while damaging a surface riflebot normally.
+	var turret: Node2D = game._spawn_building_by_id("turret", Vector2(640, 640), 0)
+	var sub_hp2: int = int(sub.hp)
+	turret._process_turret(1.0)
+	assert_eq(int(sub.hp), sub_hp2, "kinetic turret must not damage submerged units")
+	sub.global_position = Vector2(1400, 900)
+	var boat: Node2D = game._spawn_unit_by_id("patrol_boat", Vector2(720, 640), 1)
+	var boat_hp: int = int(boat.hp)
+	turret.turret_timer = 0.0
+	turret._process_turret(1.0)
+	assert_lt(int(boat.hp), boat_hp)
+
+	# Engineer/medic/adv bots now repair through the live physics gate,
+	# not just when _auto_repair_allies is called directly.
+	var hq: Node2D = game._find_team_hq(0)
+	var patient: Node2D = game._spawn_unit_by_id("mbt", hq.global_position + Vector2(90, 0), 0)
+	patient.take_damage(60.0)
+	var eng: Node2D = game._spawn_unit_by_id("engineerbot", hq.global_position + Vector2(120, 0), 0)
+	var hp_before: int = int(patient.hp)
+	eng._physics_process(1.0)
+	assert_gt(int(patient.hp), hp_before, "engineerbot must auto-repair via live tick")
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

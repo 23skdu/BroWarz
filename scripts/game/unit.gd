@@ -76,6 +76,7 @@ func _ready():
 
 func setup(s: UnitStats, t: int, f: int = -1) -> void:
 	stats = s
+	attack_cooldown = float(s.cooldown) if s != null else 0.8
 	team = t
 	faction = f if f >= 0 else GameManager.faction_for_team(t)
 	hp = effective_max_hp()
@@ -372,8 +373,9 @@ func _physics_process(delta):
 	if stats and stats.stealth and not has_target and attack_timer <= 0.0:
 		cloak_timer = minf(cloak_timer + delta, effective_cloak_duration())
 
-	# Sapperbot is the unified worker: auto-repair nearby friendly units/structures.
-	if stats and stats.id == "sapperbot":
+	# Worker bots auto-repair nearby friendly units/structures (sapperbot is
+	# the unified role; engineer/medic/adv bots share it at their own rates).
+	if stats and UnitRegistry.is_worker_unit(stats.id):
 		_auto_repair_allies(delta)
 	if stats and UnitRegistry.is_worker_unit(stats.id):
 		_try_capture_enemy_building(delta)
@@ -476,7 +478,10 @@ func _terrain_speed_multiplier() -> float:
 	return MapData.speed_multiplier(t, stats.unit_class, heavy, false)
 
 func _auto_repair_allies(delta: float) -> void:
-	var rate := 18.0 if (stats and stats.id == "sapperbot") else 12.0
+	# Per-role repair rates matching the documented roster: the advanced
+	# construction bot and the sapperbot repair at 18 HP/s, engineer/medic
+	# bots at 12 HP/s.
+	var rate := 18.0 if (stats and stats.id in ["sapperbot", "adv_engineerbot"]) else 12.0
 	for u in get_tree().get_nodes_in_group("units"):
 		if u == self or not is_instance_valid(u) or not GameManager.is_allied(team, int(u.team)) or u.is_exploding:
 			continue
@@ -847,7 +852,9 @@ func trigger_eels() -> void:
 	eel_timer = 5.0
 
 func take_damage(amount: float) -> void:
-	if is_exploding:
+	if is_exploding or amount <= 0.0:
+		# Non-positive damage is a true no-op: the old maxf(1.0) floor let
+		# 0.0x-matrix hits (e.g. Kinetic vs submerged) chip for 1 HP.
 		return
 	hp -= int(maxf(1.0, round(amount)))
 	hit_flash_timer = 0.14
