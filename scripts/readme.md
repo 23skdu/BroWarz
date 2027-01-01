@@ -73,6 +73,7 @@ This directory contains every runtime, tool, and verification script in the proj
 
 - `building.gd` — StaticBody2D building with HP, production queue and rally flags, turret targeting/firing, damage, destruction, and queue drawing.
 - `game.gd` — Main match scene orchestrating map/camera/HUD/input, units/buildings, economy, research, AI, networking, fog, replay, save/load, and victory.
+- `economy_service.gd` — Extractor/farm bonuses, team power summaries, deposit harvesting, and the power-efficiency tick (extracted from game.gd).
 - `hud_builder.gd` — HUD construction extracted from game.gd (command bar, full palette, pause/victory panels, minimap/inspector/chat wiring) operating on the game via duck-typed references.
 - `spawn_service.gd` — Match setup extracted from game.gd: economy init, starting bases, HQ tile resolution, entity spawns, placement search, deposit claiming.
 - `map_editor.gd` — Node2D editor for painting terrain, HQ spawns, and deposits, with validation, save/load/share-code, and test-play workflows.
