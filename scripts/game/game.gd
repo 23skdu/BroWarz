@@ -26,6 +26,7 @@ const StrategicServiceRef := preload("res://scripts/game/strategic_service.gd")
 const ProductionServiceRef := preload("res://scripts/game/production_service.gd")
 const MatchRendererRef := preload("res://scripts/game/match_renderer.gd")
 const MatchEndServiceRef := preload("res://scripts/game/match_end_service.gd")
+const TerrainSetupRef := preload("res://scripts/game/terrain_setup.gd")
 const EconomyServiceRef := preload("res://scripts/game/economy_service.gd")
 const MIN_SPAWN_SEPARATION: int = SpawnServiceRef.MIN_SPAWN_SEPARATION
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
@@ -159,22 +160,7 @@ func _ready():
 	_generate_map(GameManager.map_type)
 	replay_log.seed = GameManager.match_seed
 	replay_log.map_name = map_data.name
-	terrain_ppt = int(UnitVisual.graphics_profile(String(SettingsManager.graphics_quality())).get("terrain_ppt", TERRAIN_PPT))
-	terrain_image = UnitVisual.build_terrain_map_image(map_data, terrain_ppt)
-	terrain_texture = ImageTexture.create_from_image(terrain_image)
-	terrain_sprite = Sprite2D.new()
-	terrain_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	terrain_sprite.texture = terrain_texture
-	terrain_sprite.scale = Vector2(TILE_SIZE / float(terrain_ppt), TILE_SIZE / float(terrain_ppt))
-	terrain_sprite.centered = false
-	terrain_sprite.z_index = -5
-	var water_shader := Shader.new()
-	water_shader.code = UnitVisual.water_shimmer_shader_code()
-	terrain_shader_mat = ShaderMaterial.new()
-	terrain_shader_mat.shader = water_shader
-	terrain_sprite.material = terrain_shader_mat
-	_apply_terrain_shader_uniforms()
-	add_child(terrain_sprite)
+	TerrainSetupRef.setup_terrain_sprite(self)
 	_setup_unit_lod_multimesh()
 	_init_particle_pool()
 	_rebuild_forest_decorations()
@@ -300,54 +286,13 @@ func _exit_tree() -> void:
 	lockstep_dialog = null
 
 func _generate_map(map_type: int = 2) -> void:
-	# Only an explicitly supplied custom map may override generated terrain.
-	# No silent disk fallback: that let an old editor session leak into matches.
-	if map_type == 3 and GameManager.current_map != null:
-		var authored: MapData = GameManager.current_map.duplicate(true)
-		var check: Dictionary = MapData.validate_map(authored)
-		if bool(check.get("ok", false)):
-			map_data = authored
-			return
-		if is_instance_valid(status_label):
-			status_label.text = "Custom map invalid (%s); using Forest." % str(check.get("reason", "unknown error"))
-	var gen := TerrainGenerator.generate_forest(128, 128, GameManager.match_seed)
-	match map_type:
-		0:
-			gen = TerrainGenerator.generate_desert(128, 128, GameManager.match_seed)
-		1:
-			gen = TerrainGenerator.generate_islands(128, 128, GameManager.match_seed)
-		_:
-			gen = TerrainGenerator.generate_forest(128, 128, GameManager.match_seed)
-	map_data = gen
+	TerrainSetupRef.generate_map(self, map_type)
 
 func _apply_terrain_shader_uniforms() -> void:
-	if terrain_shader_mat == null:
-		return
-	var profile: Dictionary = UnitVisual.graphics_profile(String(SettingsManager.graphics_quality()))
-	var reduced: bool = bool(SettingsManager.reduced_motion())
-	var shimmer := 0.0 if reduced else float(profile.get("water_shimmer", 0.08))
-	terrain_shader_mat.set_shader_parameter("u_shimmer_strength", shimmer)
-	var cloud_tint := Vector3(0.97, 0.99, 1.02) if not GameManager.active_clouds.is_empty() else Vector3(1.0, 1.0, 1.0)
-	terrain_shader_mat.set_shader_parameter("u_weather_tint", cloud_tint)
+	TerrainSetupRef.apply_terrain_shader_uniforms(self)
 
 func _setup_unit_lod_multimesh() -> void:
-	if unit_lod_multimesh != null:
-		return
-	unit_lod_multimesh = MultiMeshInstance2D.new()
-	unit_lod_multimesh.name = "UnitLodMultiMesh"
-	unit_lod_multimesh.z_index = 2
-	unit_lod_multimesh.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	unit_lod_multimesh.texture = UnitVisual.get_unit_lod_texture(UnitVisual.LOD_ICON_SIZE)
-	var quad := QuadMesh.new()
-	quad.size = Vector2(20.0, 20.0)
-	var mm := MultiMesh.new()
-	mm.mesh = quad
-	mm.transform_format = MultiMesh.TRANSFORM_2D
-	mm.use_colors = true
-	mm.instance_count = 0
-	unit_lod_multimesh.multimesh = mm
-	unit_lod_multimesh.visible = false
-	add_child(unit_lod_multimesh)
+	TerrainSetupRef.setup_unit_lod_multimesh(self)
 
 func _init_particle_pool() -> void:
 	vfx.init_pool()
@@ -397,19 +342,7 @@ func _step_smoke_spawning(delta: float) -> void:
 				spawned += 1
 
 func refresh_graphics_quality() -> void:
-	var profile: Dictionary = UnitVisual.graphics_profile(String(SettingsManager.graphics_quality()))
-	var next_ppt := int(profile.get("terrain_ppt", TERRAIN_PPT))
-	if next_ppt != terrain_ppt:
-		terrain_ppt = next_ppt
-		_update_terrain_image()
-	else:
-		_rebuild_forest_multimesh()
-	_apply_terrain_shader_uniforms()
-	var tree := get_tree()
-	if tree != null:
-		tree.call_group("units", "queue_redraw")
-		tree.call_group("buildings", "queue_redraw")
-	queue_redraw()
+	TerrainSetupRef.refresh_graphics_quality(self)
 
 func spawn_combat_tracer(from_pos: Vector2, to_pos: Vector2, dmg_type: int, _team: int) -> void:
 	vfx.spawn_tracer(from_pos, to_pos, dmg_type)
@@ -1505,73 +1438,13 @@ func _draw_placement_ghost() -> void:
 	MatchRendererRef.draw_placement_ghost(self)
 
 func _update_terrain_image() -> void:
-	if map_data == null:
-		return
-	terrain_image = UnitVisual.build_terrain_map_image(map_data, terrain_ppt)
-	if terrain_texture != null and terrain_texture.get_width() == terrain_image.get_width() \
-			and terrain_texture.get_height() == terrain_image.get_height():
-		terrain_texture.update(terrain_image)
-	else:
-		terrain_texture = ImageTexture.create_from_image(terrain_image)
-		if terrain_sprite != null:
-			terrain_sprite.texture = terrain_texture
-	if terrain_sprite != null:
-		terrain_sprite.scale = Vector2(TILE_SIZE / float(terrain_ppt), TILE_SIZE / float(terrain_ppt))
-	_rebuild_forest_decorations()
+	TerrainSetupRef.update_terrain_image(self)
 
 func _rebuild_forest_decorations() -> void:
-	forest_decorations.clear()
-	if map_data == null:
-		return
-	for ty in range(2, map_data.height - 2):
-		for tx in range(2, map_data.width - 2):
-			if map_data.get_terrain(tx, ty) == MapData.Terrain.FOREST:
-				var h := ((tx * 374761393) ^ (ty * 668265263)) & 255
-				if (h % 4) == 0:
-					var wpos := Vector2(float(tx * 16 + 4 + (h % 8)), float(ty * 16 + 4 + ((h >> 3) % 8)))
-					forest_decorations.append({
-						"pos": wpos,
-						"kind": "tree" if (h % 2 == 0) else "shrub",
-						"radius": 7.6 if (h % 2 == 0) else 4.8,
-						"shade": float(h % 10) * 0.015,
-					})
-	_rebuild_forest_multimesh()
+	TerrainSetupRef.rebuild_forest_decorations(self)
 
-## Batch-render every tree AND shrub canopy in one GPU MultiMesh draw call
-## using a cached shaded circular canopy texture (zero per-shrub _draw loops).
 func _rebuild_forest_multimesh() -> void:
-	if forest_multimesh == null:
-		forest_multimesh = MultiMeshInstance2D.new()
-		forest_multimesh.name = "ForestMultiMesh"
-		forest_multimesh.z_index = -4
-		forest_multimesh.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		add_child(forest_multimesh)
-	forest_multimesh.texture = UnitVisual.get_canopy_texture(32)
-	var density := clampf(float(UnitVisual.graphics_profile(String(SettingsManager.graphics_quality())).get("foliage_density", 1.0)), 0.25, 1.0)
-	var items: Array = []
-	for i in range(forest_decorations.size()):
-		if density < 1.0 and ((i * 73) % 100) >= int(round(density * 100.0)):
-			continue
-		items.append(forest_decorations[i])
-	var quad := QuadMesh.new()
-	quad.size = Vector2(2.0, 2.0)
-	var mm := MultiMesh.new()
-	mm.mesh = quad
-	mm.transform_format = MultiMesh.TRANSFORM_2D
-	mm.use_colors = true
-	mm.instance_count = items.size()
-	for i in range(items.size()):
-		var dec: Dictionary = items[i]
-		var radius := float(dec.get("radius", 7.6))
-		var shade := float(dec.get("shade", 0.0))
-		var is_tree := String(dec.get("kind", "tree")) == "tree"
-		var xform := Transform2D().scaled(Vector2(radius, radius))
-		xform.origin = dec["pos"]
-		mm.set_instance_transform_2d(i, xform)
-		var tint := Color(0.26 + shade, 0.62 + shade, 0.28 + shade, 0.96) if is_tree \
-			else Color(0.34 + shade, 0.72 + shade, 0.32 + shade, 0.90)
-		mm.set_instance_color(i, tint)
-	forest_multimesh.multimesh = mm
+	TerrainSetupRef.rebuild_forest_multimesh(self)
 
 func _draw_wildlife_critter(cr: Dictionary) -> void:
 	MatchRendererRef.draw_wildlife_critter(self, cr)
