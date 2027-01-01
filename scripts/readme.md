@@ -67,6 +67,7 @@ This directory contains every runtime, tool, and verification script in the proj
 
 - `building.gd` — StaticBody2D building with HP, production queue and rally flags, turret targeting/firing, damage, destruction, and queue drawing.
 - `game.gd` — Main match scene orchestrating map/camera/HUD/input, units/buildings, economy, research, AI, networking, fog, replay, save/load, and victory.
+- `hud_builder.gd` — HUD construction extracted from game.gd (command bar, full palette, pause/victory panels, minimap/inspector/chat wiring) operating on the game via duck-typed references.
 - `map_editor.gd` — Node2D editor for painting terrain, HQ spawns, and deposits, with validation, save/load/share-code, and test-play workflows.
 - `unit.gd` — CharacterBody2D unit handling hex movement/orders, combat, animation, transports, cloaking, EMP, repair, and building capture.
 - `vfx_layer.gd` — Pooled hit-spark/smoke particles, weapon tracers, and explosion VFX state (extracted from game.gd; game aliases its arrays).
