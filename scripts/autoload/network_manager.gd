@@ -36,6 +36,11 @@ const RECONNECT_TIMEOUT_MS: float = 20000.0
 const HASH_MIN_INTERVAL_MS: float = 3000.0
 const BAN_DURATION_MS: float = 300000.0
 const WEBRTC_TIMEOUT_MS: float = 15000.0
+## Host-stamped input delay for relayed commands (ticks at 20 Hz = 200 ms).
+## Every peer applies commands from its scheduled queue when the exec
+## tick arrives, so all peers execute the same command stream in the
+## same order (single-player applies immediately and never schedules).
+const INPUT_DELAY_TICKS: int = 4
 
 var lobby := LobbyState.new()
 var state: int = State.IDLE
@@ -242,7 +247,10 @@ func attach_game(node: Node) -> void:
 	game_node = node
 	if node != null:
 		for cmd in _pending_cmds:
-			node.call("apply_command", cmd)
+			if node.has_method("enqueue_scheduled_command"):
+				node.call("enqueue_scheduled_command", cmd)
+			else:
+				node.call("apply_command", cmd)
 		_pending_cmds.clear()
 
 func is_host() -> bool:
@@ -311,14 +319,27 @@ func sender_is_banned(sender_id: int) -> bool:
 func _host_process(sender_id: int, clean: Dictionary) -> bool:
 	if not _has_game() or clean.is_empty():
 		return false
-	var applied := bool(game_node.call("apply_command", clean))
-	if not applied:
-		if sender_id != _my_id():
-			_srv_cmd_rejected.rpc_id(sender_id)
-		return false
+	# Stamp the execution tick host-side and schedule locally; the relay
+	# carries the stamp so clients execute the identical ordered stream.
+	# (Client-side receipt of rejection is async via the hash check, as
+	# before; send_command already returns optimistically.)
+	var host_tick := 0
+	if game_node.has_method("_match_tick"):
+		host_tick = int(game_node.call("_match_tick"))
+	clean["exec_tick"] = host_tick + INPUT_DELAY_TICKS
+	_deliver_local(clean)
 	if _has_peer():
 		_srv_relay.rpc(clean)
 	return true
+
+## Deliver a stamped command to the local game via its schedule queue
+## when available (network matches), else apply immediately (fallback
+## for scenes without scheduling — single-player never reaches here).
+func _deliver_local(clean: Dictionary) -> void:
+	if game_node.has_method("enqueue_scheduled_command"):
+		game_node.call("enqueue_scheduled_command", clean)
+	else:
+		game_node.call("apply_command", clean)
 
 func _schedule_sync() -> void:
 	if _i_am_server() and _has_peer():
@@ -1073,7 +1094,7 @@ func _deliver(clean: Dictionary) -> void:
 		if _pending_cmds.size() > 256:
 			_pending_cmds.pop_front()
 		return
-	game_node.call("apply_command", clean)
+	_deliver_local(clean)
 
 func _kick_peer(target: int, reason: String) -> void:
 	if lobby.has_player(target):

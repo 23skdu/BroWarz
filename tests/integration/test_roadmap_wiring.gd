@@ -1428,6 +1428,28 @@ func test_timed_construction_gates_production_and_farm_cap():
 	assert_true(restored_constructing, "in-progress construction must survive quickload")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
+func test_scheduled_network_commands_execute_at_their_tick():
+	var game := _new_game()
+	game.tactical_pings.clear()
+	var future_tick: int = game._match_tick() + 100
+	game.enqueue_scheduled_command({"type": "ping", "team": 0, "exec_tick": future_tick, "target_x": 100.0, "target_y": 100.0})
+	game._step_scheduled_commands()
+	assert_eq(game.tactical_pings.size(), 0, "future-tick command must not apply early")
+	game.elapsed_time += 10.0
+	game._step_scheduled_commands()
+	assert_eq(game.tactical_pings.size(), 1, "past-tick command must drain on step")
+	# Host funnel stamps exec_tick = host tick + input delay and schedules.
+	NetworkManager.attach_game(game)
+	var host_tick: int = game._match_tick()
+	assert_true(NetworkManager._host_process(1, {"type": "ping", "team": 0, "seq": 99, "target_x": 50.0, "target_y": 60.0}))
+	assert_eq(game._pending_scheduled.size(), 1)
+	assert_eq(int(game._pending_scheduled[0]["exec_tick"]), host_tick + NetworkManager.INPUT_DELAY_TICKS)
+	game.elapsed_time += 1.0
+	game._step_scheduled_commands()
+	assert_eq(game.tactical_pings.size(), 2)
+	NetworkManager.leave()
+	NetworkManager.attach_game(null)
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

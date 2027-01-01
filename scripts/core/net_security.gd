@@ -281,6 +281,11 @@ static func sanitize_command(raw: Variant) -> Dictionary:
 	if seq < 0 or seq > MAX_SEQ:
 		return {}
 	var out := {"type": ctype, "seq": seq}
+	if d.has("exec_tick"):
+		# Host-stamped scheduled-execution tick (see NetworkManager
+		# INPUT_DELAY_TICKS); clamped so a client cannot forge far-future
+		# or negative execution times through the relay.
+		out["exec_tick"] = clampi(_opt_int(d, "exec_tick", -1), -1, MAX_SEQ)
 	if d.has("team"):
 		var team := _opt_int(d, "team", -1)
 		if team < 0 or team > 7:

@@ -191,6 +191,14 @@ func test_sanitize_rally_cancel_queue_and_ping_commands():
 	assert_true(NetSecurity.sanitize_command({
 		"type": "attack", "seq": 39, "target_x": 300.0, "target_y": 400.0,
 	}).is_empty())
+	var stamped := NetSecurity.sanitize_command({
+		"type": "ping", "seq": 43, "target_x": 10.0, "target_y": 20.0, "exec_tick": 1234,
+	})
+	assert_eq(int(stamped["exec_tick"]), 1234)
+	var forged := NetSecurity.sanitize_command({
+		"type": "ping", "seq": 44, "target_x": 10.0, "target_y": 20.0, "exec_tick": -99,
+	})
+	assert_eq(int(forged["exec_tick"]), -1)
 	var queued_move := NetSecurity.sanitize_command({
 		"type": "move", "seq": 40, "unit_ids": [5], "target_x": 100.0, "target_y": 100.0, "queue": true,
 	})

@@ -947,6 +947,24 @@ func _eel_roll(net_id: int, tick60: int) -> bool:
 ## guaranteed false desync warnings).
 var _hash_by_tick: Dictionary = {}
 
+## Host-stamped network commands waiting for their exec tick:
+## [{exec_tick:int, cmd:Dictionary}] sorted by exec_tick (FIFO within a tick).
+var _pending_scheduled: Array = []
+
+func enqueue_scheduled_command(cmd: Dictionary) -> void:
+	var tick: int = int(cmd.get("exec_tick", _match_tick()))
+	_pending_scheduled.append({"exec_tick": tick, "cmd": cmd.duplicate(true)})
+	_pending_scheduled.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["exec_tick"]) < int(b["exec_tick"]))
+	while _pending_scheduled.size() > 256:
+		_pending_scheduled.pop_front()
+
+## Apply every scheduled command whose tick has arrived, in tick order.
+func _step_scheduled_commands() -> void:
+	var now: int = _match_tick()
+	while not _pending_scheduled.is_empty() and int(_pending_scheduled[0]["exec_tick"]) <= now:
+		var entry: Dictionary = _pending_scheduled.pop_front()
+		apply_command(entry["cmd"])
+
 func record_state_hash(tick: int, value: int) -> void:
 	_hash_by_tick[tick] = value
 	while _hash_by_tick.size() > 600:
@@ -3424,6 +3442,7 @@ func _reset_match_transients() -> void:
 	laser_cooldowns.clear()
 	nuke_cooldowns.clear()
 	_hash_by_tick.clear()
+	_pending_scheduled.clear()
 	tutorial_flags.clear()
 	economy_timer = 0.0
 	ai_timer = 0.0
@@ -3676,6 +3695,7 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 
 func _process(delta):
 	elapsed_time += delta
+	_step_scheduled_commands()
 	_rebuild_spatial_grid()
 	laser_cooldown = maxf(0.0, laser_cooldown - delta)
 	nuke_cooldown = maxf(0.0, nuke_cooldown - delta)
