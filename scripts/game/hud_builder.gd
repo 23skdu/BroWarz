@@ -6,6 +6,7 @@ const BuildingInspectorRef := preload("res://scripts/ui/building_inspector.gd")
 const UnitInspectorRef := preload("res://scripts/ui/unit_inspector.gd")
 const ChatPanelRef := preload("res://scripts/ui/chat_panel.gd")
 const TutorialRef := preload("res://scripts/core/tutorial.gd")
+const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 ## HUD construction extracted from game.gd: command bar, full
 ## palette, pause/victory panels, chat drawer wiring, game.minimap and
@@ -417,3 +418,109 @@ static func update_hud(game) -> void:
 		game.ai_status_label.text = "%s | AI Posture: %s | AI Units: %d | AI Tech: T%d" % [
 			mode_str, game.ai_tactical_state.to_upper(), ai_units, game.ai_tech_tier
 		]
+
+## Dialog/UI callbacks moved from game.gd (F34).
+static func toggle_chat_panel(game) -> void:
+	if is_instance_valid(game.chat_panel):
+		game.chat_panel.toggle()
+
+static func on_chat_submitted(game, raw_text: String, scope: String = "all") -> void:
+	var clean := NetSecurity.sanitize_chat(raw_text)
+	if is_instance_valid(game.chat_input):
+		game.chat_input.text = ""
+	if clean.is_empty():
+		return
+	game.submit_player_command({
+		"type": "chat",
+		"text": clean,
+		"scope": "team" if scope == "team" else "all",
+	})
+
+static func cycle_formation_style(game) -> void:
+	game.formation_style = (game.formation_style + 1) % Formation.STYLE_NAMES.size()
+	var fname := Formation.style_name(game.formation_style)
+	if is_instance_valid(game.formation_btn):
+		game.formation_btn.text = "Formation: %s [Q]" % fname
+	if is_instance_valid(game.status_label):
+		game.status_label.text = "Formation set to %s" % fname
+
+func _add_cmd_button(parent: Node, label_text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = label_text
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+static func open_settings(game) -> void:
+	var existing: Node = game.ui.get_node_or_null("SettingsDialog")
+	if existing != null and is_instance_valid(existing):
+		(existing as AcceptDialog).popup_centered(Vector2i(620, 640))
+		return
+	var dialog := SettingsDialog.new()
+	dialog.name = "SettingsDialog"
+	game.ui.add_child(dialog)
+	dialog.popup_centered(Vector2i(620, 640))
+
+static func open_replay_viewer(game) -> void:
+	var viewer: Node = game.ui.get_node_or_null("ReplayViewer")
+	if viewer == null:
+		viewer = ReplayViewer.new()
+		viewer.name = "ReplayViewer"
+		game.ui.add_child(viewer)
+	if viewer.has_signal("live_playback_requested") and not viewer.is_connected("live_playback_requested", Callable(game, "_on_live_replay_requested")):
+		viewer.connect("live_playback_requested", Callable(game, "_on_live_replay_requested"))
+	viewer.popup_centered(Vector2i(760, 580))
+
+static func on_live_replay_requested(game, rep: Replay, speed_mult: float) -> void:
+	game.start_live_replay(rep, speed_mult)
+
+static func on_peer_ai_takeover(game, team_id: int, peer_id: int) -> void:
+	if is_instance_valid(game.status_label):
+		game.status_label.text = "Peer %d dropped — AI Commander took over Team %d" % [peer_id, team_id]
+	game._append_chat_line("[SYSTEM] AI Commander took over Team %d (peer %d timed out)." % [team_id, peer_id])
+
+static func open_research_dialog(game) -> void:
+	if game.research_dialog != null and is_instance_valid(game.research_dialog):
+		game.research_dialog.queue_free()
+	game.research_dialog = ResearchDialog.new()
+	game.ui.add_child(game.research_dialog)
+	game.research_dialog.populate(
+		game.team_unlocked_tech.get(GameManager.local_team, []),
+		ResourceManager.get_wallet(GameManager.local_team),
+		game._team_has_research_lab(GameManager.local_team),
+	)
+	game.research_dialog.research_selected.connect(Callable(game, "_on_research_selected"))
+	game.research_dialog.popup_centered(Vector2i(620, 560))
+
+static func open_diplomacy_dialog(game) -> void:
+	if game.diplomacy_dialog != null and is_instance_valid(game.diplomacy_dialog):
+		game.diplomacy_dialog.queue_free()
+	game.diplomacy_dialog = DiplomacyDialog.new()
+	game.ui.add_child(game.diplomacy_dialog)
+	game.diplomacy_dialog.refresh()
+	game.diplomacy_dialog.popup_centered(Vector2i(620, 520))
+
+static func open_lockstep_dialog(game) -> void:
+	if game.lockstep_dialog == null or not is_instance_valid(game.lockstep_dialog):
+		game.lockstep_dialog = LockstepDialogRef.new()
+		game.lockstep_dialog.name = "LockstepDialog"
+		game.ui.add_child(game.lockstep_dialog)
+	game.last_state_checksum = game.compute_match_checksum()
+	game.lockstep_dialog.refresh_live_status(game.last_state_checksum, game.desync_count)
+	game.lockstep_dialog.popup_centered(Vector2i(600, 340))
+
+static func on_bark_subtitle(game, text: String) -> void:
+	if is_instance_valid(game.bark_subtitle_label) and SettingsManager.subtitles_enabled():
+		game.bark_subtitle_label.text = text
+		game.bark_subtitle_label.visible = true
+		game.bark_subtitle_timer = 3.2
+
+static func on_research_selected(game, node_id: String) -> void:
+	if not game.submit_player_command({"type": "tech", "id": node_id}):
+		return
+	if is_instance_valid(game.research_dialog):
+		game.research_dialog.call_deferred("populate",
+			game.team_unlocked_tech.get(GameManager.local_team, []),
+			ResourceManager.get_wallet(GameManager.local_team),
+			game._team_has_research_lab(GameManager.local_team),
+		)

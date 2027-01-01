@@ -202,99 +202,40 @@ func _setup_hud() -> void:
 	HudBuilderRef.build(self)
 
 func toggle_chat_panel() -> void:
-	if is_instance_valid(chat_panel):
-		chat_panel.toggle()
+	HudBuilderRef.toggle_chat_panel(self)
 
 func _on_chat_submitted(raw_text: String, scope: String = "all") -> void:
-	var clean := NetSecurity.sanitize_chat(raw_text)
-	if is_instance_valid(chat_input):
-		chat_input.text = ""
-	if clean.is_empty():
-		return
-	submit_player_command({
-		"type": "chat",
-		"text": clean,
-		"scope": "team" if scope == "team" else "all",
-	})
-
-func _cycle_formation_style() -> void:
-	formation_style = (formation_style + 1) % Formation.STYLE_NAMES.size()
-	var fname := Formation.style_name(formation_style)
-	if is_instance_valid(formation_btn):
-		formation_btn.text = "Formation: %s [Q]" % fname
-	if is_instance_valid(status_label):
-		status_label.text = "Formation set to %s" % fname
+	HudBuilderRef.on_chat_submitted(self, raw_text, scope)
 
 func _add_cmd_button(parent: Node, label_text: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = label_text
-	b.pressed.connect(cb)
-	parent.add_child(b)
-	return b
+	return HudBuilderRef.add_button(parent, label_text, cb)
+
+func _cycle_formation_style() -> void:
+	HudBuilderRef.cycle_formation_style(self)
 
 func _open_settings() -> void:
-	var existing := ui.get_node_or_null("SettingsDialog")
-	if existing != null and is_instance_valid(existing):
-		(existing as AcceptDialog).popup_centered(Vector2i(620, 640))
-		return
-	var dialog := SettingsDialog.new()
-	dialog.name = "SettingsDialog"
-	ui.add_child(dialog)
-	dialog.popup_centered(Vector2i(620, 640))
+	HudBuilderRef.open_settings(self)
 
 func _open_replay_viewer() -> void:
-	var viewer := ui.get_node_or_null("ReplayViewer")
-	if viewer == null:
-		viewer = ReplayViewer.new()
-		viewer.name = "ReplayViewer"
-		ui.add_child(viewer)
-	if viewer.has_signal("live_playback_requested") and not viewer.is_connected("live_playback_requested", _on_live_replay_requested):
-		viewer.connect("live_playback_requested", _on_live_replay_requested)
-	viewer.popup_centered(Vector2i(760, 580))
+	HudBuilderRef.open_replay_viewer(self)
 
 func _on_live_replay_requested(rep: Replay, speed_mult: float) -> void:
-	start_live_replay(rep, speed_mult)
+	HudBuilderRef.on_live_replay_requested(self, rep, speed_mult)
 
 func _on_peer_ai_takeover(team_id: int, peer_id: int) -> void:
-	if is_instance_valid(status_label):
-		status_label.text = "Peer %d dropped — AI Commander took over Team %d" % [peer_id, team_id]
-	_append_chat_line("[SYSTEM] AI Commander took over Team %d (peer %d timed out)." % [team_id, peer_id])
+	HudBuilderRef.on_peer_ai_takeover(self, team_id, peer_id)
 
 func _open_research_dialog() -> void:
-	if research_dialog != null and is_instance_valid(research_dialog):
-		research_dialog.queue_free()
-	research_dialog = ResearchDialog.new()
-	ui.add_child(research_dialog)
-	research_dialog.populate(
-		team_unlocked_tech.get(GameManager.local_team, []),
-		ResourceManager.get_wallet(GameManager.local_team),
-		_team_has_research_lab(GameManager.local_team),
-	)
-	research_dialog.research_selected.connect(_on_research_selected)
-	research_dialog.popup_centered(Vector2i(620, 560))
+	HudBuilderRef.open_research_dialog(self)
 
 func _open_diplomacy_dialog() -> void:
-	if diplomacy_dialog != null and is_instance_valid(diplomacy_dialog):
-		diplomacy_dialog.queue_free()
-	diplomacy_dialog = DiplomacyDialog.new()
-	ui.add_child(diplomacy_dialog)
-	diplomacy_dialog.refresh()
-	diplomacy_dialog.popup_centered(Vector2i(620, 520))
+	HudBuilderRef.open_diplomacy_dialog(self)
 
 func _open_lockstep_dialog() -> void:
-	if lockstep_dialog == null or not is_instance_valid(lockstep_dialog):
-		lockstep_dialog = LockstepDialogRef.new()
-		lockstep_dialog.name = "LockstepDialog"
-		ui.add_child(lockstep_dialog)
-	last_state_checksum = compute_match_checksum()
-	lockstep_dialog.refresh_live_status(last_state_checksum, desync_count)
-	lockstep_dialog.popup_centered(Vector2i(600, 340))
+	HudBuilderRef.open_lockstep_dialog(self)
 
 func _on_bark_subtitle(text: String) -> void:
-	if is_instance_valid(bark_subtitle_label) and SettingsManager.subtitles_enabled():
-		bark_subtitle_label.text = text
-		bark_subtitle_label.visible = true
-		bark_subtitle_timer = 3.2
+	HudBuilderRef.on_bark_subtitle(self, text)
 
 ## Deterministic snapshot checksum for live P2P desync detection and the
 ## in-game Lockstep Verification dialog.
@@ -342,14 +283,7 @@ func _refresh_lockstep_status(local_hash: int) -> void:
 
 
 func _on_research_selected(node_id: String) -> void:
-	if not submit_player_command({"type": "tech", "id": node_id}):
-		return
-	if is_instance_valid(research_dialog):
-		research_dialog.call_deferred("populate",
-			team_unlocked_tech.get(GameManager.local_team, []),
-			ResourceManager.get_wallet(GameManager.local_team),
-			_team_has_research_lab(GameManager.local_team),
-		)
+	HudBuilderRef.on_research_selected(self, node_id)
 
 func _on_minimap_camera(world_pos: Vector2) -> void:
 	if camera != null:
