@@ -33,6 +33,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `lockstep.gd` — Fixed-tick command buffering, input delay, peer readiness, and a deterministic multi-peer soak helper.
 - `map_data.gd` — Map resource storing tiles, terrain metadata, HQ spawns, deposits, movement rules, hex connectivity, and validation.
 - `map_serializer.gd` — Map conversion to/from dictionaries, JSON files, and `BWM1:` share codes with detailed validation.
+- `match_save.gd` — Quicksave unit/building record builders, economy snapshot, wallet normalization, and explored-fog indices (extracted from game.gd).
 - `mod_loader.gd` — Validated JSON unit-stat mod overrides from `user://mods/*.json` (see `docs/mods.md`).
 - `net_security.gd` — Fail-closed sanitizers/validators for names, addresses, lobby settings, hello payloads, and gameplay commands, plus tokens and log masking.
 - `pathfinding.gd` — A* over map tiles with class-aware passability and a tile-distance heuristic.
