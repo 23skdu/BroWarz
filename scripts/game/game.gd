@@ -1920,12 +1920,33 @@ func _train_unit_for_team(team: int, uid: String) -> bool:
 		if team == GameManager.local_team and is_instance_valid(status_label):
 			status_label.text = "%s requires: %s" % [uid, ", ".join(PackedStringArray(valid_producers))]
 		return false
+	# Population cap is enforced, not just displayed: alive units plus
+	# queued production must fit under the team's cap (farms raise it).
+	var cap := int(ResourceManager.caps.get(team, 20))
+	if _team_population(team) + int(s.pop_cost) > cap:
+		if team == GameManager.local_team and is_instance_valid(status_label):
+			status_label.text = "Population cap reached (%d/%d) — build Hydroponic Farms for +8 each" % [_team_population(team), cap]
+		return false
 	var wallet := ResourceManager.get_wallet(team)
 	var cost := _wallet_cost(Faction.effective_unit_cost(fac_id, s))
 	if not Economy.spend(wallet, cost):
 		return false
-	producer.enqueue_unit(uid, s.build_time)
+	producer.enqueue_unit(uid, s.build_time, cost)
 	return true
+
+## Population slots in use: every live unit plus everything still queued.
+func _team_population(team: int) -> int:
+	var total := 0
+	for u in _get_team_units(team):
+		if is_instance_valid(u) and u.stats != null and not u.is_exploding:
+			total += int(u.stats.pop_cost)
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and not b.is_exploding and int(b.team) == team and "production_queue" in b:
+			for item in b.production_queue:
+				var qs := GameManager.registry.get_unit(String(item.get("id", "")))
+				if qs != null:
+					total += int(qs.pop_cost)
+	return total
 
 func _enter_build_mode(bid: String) -> void:
 	pending_target_action = ""
@@ -1971,17 +1992,31 @@ func _set_building_rally_for_team(team: int, building_pos: Vector2, rally_pos: V
 	return true
 
 ## Host-side queue cancellation (index -1 cancels the last queued item).
-## Refunds are handled with the production queue in step 2 of the roadmap;
-## this path already routes through the pipeline so peers stay in sync.
+## The paid cost is refunded: in full for queued items, proportionally
+## for the item currently building (design §11 cancellation rule).
 func _cancel_building_queue_for_team(team: int, building_pos: Vector2, index: int) -> bool:
 	var target := _building_at(building_pos)
 	if target == null or int(target.team) != team or not target.has_method("cancel_last_queued"):
 		return false
-	var cancelled: String = target.cancel_queued_at(index) if (index >= 0 and target.has_method("cancel_queued_at")) else target.cancel_last_queued()
+	if not ("production_queue" in target) or target.production_queue.is_empty():
+		return false
+	var idx: int = index if index >= 0 else target.production_queue.size() - 1
+	if idx < 0 or idx >= target.production_queue.size():
+		return false
+	var item: Dictionary = target.production_queue[idx]
+	var unit_id := String(item.get("id", ""))
+	var fallback := {}
+	var us := GameManager.registry.get_unit(unit_id)
+	if us != null:
+		fallback = _wallet_cost(Faction.effective_unit_cost(GameManager.faction_for_team(team), us))
+	var refund := Production.cancel_refund(target.production_queue, idx, fallback)
+	var cancelled: String = target.cancel_queued_at(idx) if target.has_method("cancel_queued_at") else target.cancel_last_queued()
 	if cancelled.is_empty():
 		return false
+	if not refund.is_empty():
+		Economy.grant(ResourceManager.get_wallet(team), refund)
 	if team == GameManager.local_team and is_instance_valid(status_label):
-		status_label.text = "Cancelled queued %s" % cancelled
+		status_label.text = "Cancelled queued %s (refunded)" % cancelled
 	return true
 
 func _demolish_selected_building() -> void:
@@ -2012,17 +2047,39 @@ func _near_resource_deposit(pos: Vector2) -> bool:
 			return true
 	return false
 
+## Flat rate an extractor adds for each deposit type. A live extractor is
+## credited for its nearest undepleted deposit's resource only — the old
+## behaviour paid all three resources for any nearby deposit forever.
+const EXTRACTOR_RATES := {
+	Economy.Res.OIL: 8, Economy.Res.IRON: 12, Economy.Res.GEOTHERMAL: 5, Economy.Res.FOOD: 8,
+}
+
+func _nearest_live_deposit(pos: Vector2) -> Dictionary:
+	var best := {}
+	var best_dist := 112.0
+	for rd in resource_deposits:
+		var dep: ResourceDeposit = rd.get("deposit", null)
+		if dep == null or dep.is_depleted():
+			continue
+		var dpos: Vector2 = rd.get("pos", Vector2.ZERO)
+		var dist := pos.distance_to(dpos)
+		if dist <= best_dist:
+			best_dist = dist
+			best = rd
+	return best
+
 func _bonus_for_building(b: Node2D) -> Dictionary:
 	if not is_instance_valid(b) or b.stats == null:
 		return {}
 	var team := int(b.team)
-	if b.stats.id == "extractor" and _near_resource_deposit(b.global_position):
-		return {
-			"team": team, "cap": 0,
-			"rates": {
-				Economy.Res.OIL: 8, Economy.Res.IRON: 12, Economy.Res.GEOTHERMAL: 5,
-			},
-		}
+	if b.stats.id == "extractor":
+		var rd := _nearest_live_deposit(b.global_position)
+		if not rd.is_empty():
+			var dep_type := int((rd["deposit"] as ResourceDeposit).type)
+			return {
+				"team": team, "cap": 0,
+				"rates": {dep_type: int(EXTRACTOR_RATES.get(dep_type, 0))},
+			}
 	if b.stats.id == "farm":
 		return {"team": team, "cap": 8, "rates": {}}
 	return {}
@@ -2055,13 +2112,21 @@ func _apply_building_bonus(b: Node2D, apply: bool) -> void:
 	ResourceManager.caps[team] = int(ResourceManager.caps.get(team, 20)) + int(bonus.get("cap", 0))
 
 func _rebuild_building_bonuses() -> void:
+	# Called after quickload: restored base rates already include building
+	# bonuses, so rates are re-tracked (not re-applied) for exact future
+	# revocation. Caps, however, are recomputed absolutely from building
+	# counts (20 base + 8 per farm) instead of trusting incremental drift.
 	building_bonuses.clear()
+	for pid in _economy_team_ids():
+		ResourceManager.caps[int(pid)] = 20
 	for b in get_tree().get_nodes_in_group("buildings"):
 		if not is_instance_valid(b) or ("is_exploding" in b and b.is_exploding):
 			continue
 		var bonus := _bonus_for_building(b)
 		if not bonus.is_empty():
 			building_bonuses[b.get_instance_id()] = bonus
+			var bteam := int(bonus.get("team", b.team))
+			ResourceManager.caps[bteam] = int(ResourceManager.caps.get(bteam, 20)) + int(bonus.get("cap", 0))
 
 func on_building_destroyed(b: Node2D) -> void:
 	_apply_building_bonus(b, false)
@@ -2840,8 +2905,14 @@ func _harvest_deposits(delta: float) -> void:
 			ResourceManager.init_player(collector_team)
 		ResourceManager.wallets[collector_team][dep.type] = int(ResourceManager.wallets[collector_team].get(dep.type, 0)) + amount
 		record_match_stat(collector_team, "resources_harvested", amount)
-		if dep.is_depleted() and is_instance_valid(status_label) and GameManager.is_allied(GameManager.local_team, collector_team):
-			status_label.text = "%s deposit depleted near your extractor" % ["Oil", "Iron", "Geo", "Food"][clampi(dep.type, 0, 3)]
+		if dep.is_depleted():
+			# The deposit is gone: every extractor ranked on it loses its
+			# flat rate bonus immediately instead of paying out forever.
+			for b in get_tree().get_nodes_in_group("buildings"):
+				if is_instance_valid(b) and b.stats != null and b.stats.id == "extractor" and b.global_position.distance_to(pos) <= 112.0:
+					_apply_building_bonus(b, false)
+			if is_instance_valid(status_label) and GameManager.is_allied(GameManager.local_team, collector_team):
+				status_label.text = "%s deposit depleted near your extractor" % ["Oil", "Iron", "Geo", "Food"][clampi(dep.type, 0, 3)]
 
 func quicksave_match(path: String = "user://saves/quicksave.bws") -> Error:
 	DirAccess.make_dir_recursive_absolute("user://saves")

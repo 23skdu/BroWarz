@@ -843,3 +843,50 @@ func test_local_team_selection_and_networked_rally_cancel_ping():
 	for i in range(15):
 		assert_true(game.apply_command({"type": "ping", "team": 0, "target_x": 100.0 + i, "target_y": 200.0}))
 	assert_eq(game.tactical_pings.size(), 12)
+
+func test_population_cap_blocks_training_and_cancel_refunds_cost():
+	var game := _new_game()
+	var hq: Node2D = game._find_team_hq(0)
+	var barracks: Node2D = game._spawn_building_by_id("barracks", hq.global_position + Vector2(120, 0), 0)
+	var wallet := ResourceManager.get_wallet(0)
+	wallet[Economy.Res.OIL] = 1000
+	wallet[Economy.Res.IRON] = 1000
+	wallet[Economy.Res.FOOD] = 1000
+	wallet[Economy.Res.GEOTHERMAL] = 1000
+	# Cap exactly full: training is rejected before any money moves.
+	ResourceManager.caps[0] = game._team_population(0)
+	var iron_before := int(wallet[Economy.Res.IRON])
+	assert_false(game.apply_command({"type": "train", "team": 0, "id": "riflebot"}))
+	assert_eq(int(wallet[Economy.Res.IRON]), iron_before)
+	# One free slot: training spends, queue cancel refunds the full cost.
+	ResourceManager.caps[0] = game._team_population(0) + 1
+	assert_true(game.apply_command({"type": "train", "team": 0, "id": "riflebot"}))
+	assert_eq(barracks.production_queue.size(), 1)
+	assert_lt(int(wallet[Economy.Res.IRON]), iron_before)
+	assert_true(game.apply_command({
+		"type": "cancel_queue", "team": 0,
+		"target_x": barracks.global_position.x, "target_y": barracks.global_position.y,
+	}))
+	assert_eq(barracks.production_queue.size(), 0)
+	assert_eq(int(wallet[Economy.Res.IRON]), iron_before, "queued cancel must refund in full")
+
+func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
+	var game := _new_game()
+	var rd: Dictionary = game.resource_deposits[0]
+	var dep: ResourceDeposit = rd["deposit"]
+	var pos: Vector2 = rd["pos"]
+	var extractor: Node2D = game._spawn_building_by_id("extractor", pos, 1)
+	var rates_before := {}
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		rates_before[res] = ResourceManager.get_base_rate(1, res)
+	game._apply_building_bonus(extractor, true)
+	# Only the deposit's own resource rises, by the per-type flat amount.
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		var expected := int(rates_before[res]) + (int(game.EXTRACTOR_RATES.get(dep.type, 0)) if res == dep.type else 0)
+		assert_eq(ResourceManager.get_base_rate(1, res), expected)
+	# Depleting the deposit revokes the flat bonus instead of paying forever.
+	dep.amount = 5
+	game._harvest_deposits(100.0)
+	assert_true(dep.is_depleted())
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		assert_eq(ResourceManager.get_base_rate(1, res), int(rates_before[res]))

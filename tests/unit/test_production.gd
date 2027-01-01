@@ -44,3 +44,19 @@ func test_progress():
 	Production.enqueue(q, "a", 4.0)
 	Production.tick(q, 2.0)
 	assert_almost_eq(Production.current_progress(q), 0.5, 0.001)
+
+func test_cancel_refund_queued_full_and_in_progress_proportional():
+	var q = Production.new_queue()
+	Production.enqueue(q, "a", 10.0, {Economy.Res.OIL: 100, Economy.Res.IRON: 40})
+	Production.enqueue(q, "b", 10.0, {Economy.Res.OIL: 100})
+	# Head item half-built: refund is 50% of its cost.
+	assert_eq(Production.cancel_refund(q, 1), {Economy.Res.OIL: 100})
+	Production.tick(q, 5.0)
+	var head_refund := Production.cancel_refund(q, 0)
+	assert_eq(int(head_refund[Economy.Res.OIL]), 50)
+	assert_eq(int(head_refund[Economy.Res.IRON]), 20)
+	# Legacy items without a stored cost use the caller's fallback.
+	var legacy = Production.new_queue()
+	Production.enqueue(legacy, "x", 4.0)
+	assert_eq(Production.cancel_refund(legacy, 0, {Economy.Res.OIL: 30}), {Economy.Res.OIL: 30})
+	assert_true(Production.cancel_refund(legacy, 5).is_empty())

@@ -221,12 +221,12 @@ func _trigger_destruction() -> void:
 		scene.spawn_explosion_vfx(global_position, 42.0)
 	AudioManager.play_sfx("building_explode")
 
-func enqueue_unit(uid: String, build_time: float = -1.0) -> void:
+func enqueue_unit(uid: String, build_time: float = -1.0, cost: Dictionary = {}) -> void:
 	var btime := build_time
 	if btime <= 0.0:
 		var s := GameManager.registry.get_unit(uid)
 		btime = s.build_time if s != null else 4.0
-	Production.enqueue(production_queue, uid, btime)
+	Production.enqueue(production_queue, uid, btime, cost)
 	_refresh_queue_label()
 
 func cancel_last_queued() -> String:

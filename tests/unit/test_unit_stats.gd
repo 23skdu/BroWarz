@@ -12,3 +12,14 @@ func test_defaults_and_cost_dict():
 	cost = s.cost_dict()
 	assert_eq(cost["oil"], 12)
 	assert_eq(cost["food"], 4)
+
+func test_registry_population_costs_by_class():
+	var reg := UnitRegistry.new()
+	reg.populate_defaults()
+	assert_eq(reg.get_unit("riflebot").pop_cost, 1)
+	assert_eq(reg.get_unit("sapperbot").pop_cost, 1)
+	assert_eq(reg.get_unit("mbt").pop_cost, 2)
+	assert_eq(reg.get_unit("battleship").pop_cost, 3)
+	assert_eq(reg.get_unit("heavy_mech").pop_cost, 5)
+	assert_eq(reg.get_unit("siege_mech").pop_cost, 5)
+	assert_gt(reg.get_unit("fighter_drone").pop_cost, 0)

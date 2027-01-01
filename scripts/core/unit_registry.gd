@@ -268,6 +268,9 @@ func _add_u(
 	s.cost_food = food
 	s.build_time = btime
 	s.unit_class = uclass
+	# Population slots by class: infantry/frogbots 1, scout/air/hover 2,
+	# vehicles 2, naval hulls 3, heavy infantry 2, apex mechs 5.
+	s.pop_cost = {0: 1, 1: 2, 2: 3, 3: 2, 4: 2, 5: 1, 6: 2, 7: 5}.get(uclass, 1)
 	s.stealth = stl
 	s.can_build = bld
 	s.ai_only = ai_only_flag
