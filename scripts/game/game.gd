@@ -14,6 +14,7 @@ const VfxLayerRef := preload("res://scripts/game/vfx_layer.gd")
 const MatchSaveRef := preload("res://scripts/core/match_save.gd")
 const AiTacticsRef := preload("res://scripts/core/ai_tactics.gd")
 const HudBuilderRef := preload("res://scripts/game/hud_builder.gd")
+const AiTurnRef := preload("res://scripts/game/ai_turn.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -3395,207 +3396,6 @@ func _find_unclaimed_deposit_pos(_team: int, anchor: Vector2, visible_enemies: A
 			best_pos = pos
 	return best_pos
 
-func _build_ai_structure(ai_team: int, bid: String, ai_base_pos: Vector2, enemy_units: Array) -> bool:
-	if bid == "extractor":
-		var bs := GameManager.registry.get_building("extractor")
-		var dep_pos := _find_unclaimed_deposit_pos(ai_team, ai_base_pos, enemy_units)
-		if bs != null and dep_pos != Vector2.INF:
-			var tile := _find_free_build_tile(ai_team, "extractor", bs.footprint, dep_pos, 1, 6)
-			if tile.x >= 0 and tile.y >= 0:
-				var world_pos := Vector2(
-					float(tile.x) + float(bs.footprint.x) * 0.5,
-					float(tile.y) + float(bs.footprint.y) * 0.5
-				) * TILE_SIZE
-				if _issue_ai_command(ai_team, {
-					"type": "build", "id": "extractor",
-					"x": clampf(world_pos.x, 0.0, NetSecurity.MAX_COORD),
-					"y": clampf(world_pos.y, 0.0, NetSecurity.MAX_COORD),
-				}):
-					return true
-	return _issue_ai_command(ai_team, {"type": "build", "id": bid})
-
-func _build_target_entries(enemy_units: Array, enemy_buildings: Array) -> Array:
-	var entries: Array = []
-	for eu in enemy_units:
-		if not is_instance_valid(eu) or eu.is_exploding or eu.stats == null:
-			continue
-		var max_hp: float = float(eu.effective_max_hp()) if eu.has_method("effective_max_hp") else float(eu.stats.hp)
-		var threat: float = AI.unit_combat_power(max_hp, float(eu.stats.base_damage), float(eu.stats.range_px), int(eu.stats.unit_class))
-		entries.append({
-			"node": eu,
-			"id": String(eu.stats.id),
-			"pos": eu.global_position,
-			"hp": float(eu.hp),
-			"max_hp": max_hp,
-			"armor_class": int(eu.stats.armor_class),
-			"unit_class": int(eu.stats.unit_class),
-			"is_building": false,
-			"is_hq": false,
-			"is_production": false,
-			"is_economy": false,
-			"is_defense": false,
-			"threat": threat,
-		})
-	for eb in enemy_buildings:
-		if not is_instance_valid(eb) or eb.is_exploding or eb.stats == null:
-			continue
-		var bid := String(eb.stats.id)
-		var b_threat := 65.0 if bid in AI.DEFENSE_BUILDINGS else (55.0 if eb.stats.is_hq else 30.0)
-		entries.append({
-			"node": eb,
-			"id": bid,
-			"pos": eb.global_position,
-			"hp": float(eb.hp),
-			"max_hp": float(eb.stats.hp),
-			"armor_class": Damage.ArmorClass.STRUCTURE,
-			"unit_class": 0,
-			"is_building": true,
-			"is_hq": bool(eb.stats.is_hq),
-			"is_production": UnitRegistry.is_production_building(bid),
-			"is_economy": bid in AI.ECONOMY_BUILDINGS,
-			"is_defense": bid in AI.DEFENSE_BUILDINGS,
-			"threat": b_threat,
-		})
-	return entries
-
-func _issue_ai_move(ai_team: int, unit_ids: Array, target: Vector2, attack_move: bool) -> bool:
-	if unit_ids.is_empty():
-		return false
-	return _issue_ai_command(ai_team, {
-		"type": "move", "unit_ids": unit_ids,
-		"target_x": clampf(target.x, 0.0, NetSecurity.MAX_COORD),
-		"target_y": clampf(target.y, 0.0, NetSecurity.MAX_COORD),
-		"attack_move": attack_move,
-	})
-
-func _collect_ready_ids(units: Array, state: Dictionary, difficulty: int, force: bool) -> Array:
-	var ids: Array = []
-	var order_until: Dictionary = state["order_until"]
-	for u in units:
-		var key := int(u.get_instance_id())
-		if not force and elapsed_time < float(order_until.get(key, 0.0)):
-			continue
-		ids.append(int(u.net_id))
-		order_until[key] = elapsed_time + AI.order_interval(difficulty)
-	return ids
-
-func _group_centroid(units: Array, fallback: Vector2) -> Vector2:
-	if units.is_empty():
-		return fallback
-	var sum := Vector2.ZERO
-	for u in units:
-		sum += u.global_position
-	return sum / float(units.size())
-
-func _run_ai_worker_tactics(
-	ai_team: int, workers: Array, ai_base_pos: Vector2, enemy_hint_pos: Vector2,
-	enemy_buildings: Array, enemy_units: Array, enemy_comp: Dictionary,
-	b_counts: Dictionary, ai_fac: int, difficulty: int, state: Dictionary
-) -> void:
-	if workers.is_empty() or difficulty < AI.Difficulty.NORMAL:
-		return
-	var order_until: Dictionary = state["order_until"]
-	# 1. Opportunistically capture visible damaged enemy production buildings.
-	for eb in enemy_buildings:
-		if not is_instance_valid(eb) or eb.is_exploding or eb.stats == null:
-			continue
-		if not UnitRegistry.is_production_building(String(eb.stats.id)):
-			continue
-		if eb.hp > int(float(eb.stats.hp) * 0.5):
-			continue
-		var best_w: Node2D = null
-		var best_d := 560.0
-		for w in workers:
-			var d: float = w.global_position.distance_to(eb.global_position)
-			if d < best_d:
-				best_d = d
-				best_w = w
-		if best_w != null:
-			var wkey := int(best_w.get_instance_id())
-			if elapsed_time >= float(order_until.get(wkey, 0.0)):
-				if _issue_ai_command(ai_team, {
-					"type": "capture", "unit_ids": [int(best_w.net_id)],
-					"target_x": clampf(eb.global_position.x, 0.0, NetSecurity.MAX_COORD),
-					"target_y": clampf(eb.global_position.y, 0.0, NetSecurity.MAX_COORD),
-				}):
-					order_until[wkey] = elapsed_time + AI.order_interval(difficulty) * 1.5
-				return
-
-	# 2. Repair damaged friendly structures near base.
-	var repair_target: Node2D = null
-	var lowest_ratio := 0.90
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if not is_instance_valid(b) or b.is_exploding or int(b.team) != ai_team or b.stats == null:
-			continue
-		var ratio := float(b.hp) / maxf(1.0, float(b.stats.hp))
-		if ratio < lowest_ratio:
-			lowest_ratio = ratio
-			repair_target = b
-	if repair_target != null:
-		var w_ids := _collect_ready_ids(workers, state, difficulty, false)
-		_issue_ai_move(ai_team, w_ids, repair_target.global_position + Vector2(28, 0), false)
-		return
-
-	# 3. Construct forward perimeter fortifications (Hard, or FerroCore on Normal).
-	var wants_fort := difficulty >= AI.Difficulty.HARD or ai_fac == Faction.Id.FERROCORE
-	if wants_fort and elapsed_time >= 40.0 and enemy_units.is_empty():
-		var fort_id := "missile_tower" if int(enemy_comp.get("air", 0)) >= 1 else str(AI.doctrine(ai_fac).get("fortify_pref", "missile_tower"))
-		var existing_forts := int(b_counts.get("missile_tower", 0)) + int(b_counts.get("wall", 0))
-		if existing_forts < 2:
-			var site := AI.choose_fortification_site(map_data, ai_base_pos, enemy_hint_pos, occupied_tiles, fort_id)
-			if site != Vector2.INF:
-				var sapper: Node2D = workers[0]
-				if sapper.global_position.distance_to(site) <= 92.0:
-					_issue_ai_command(ai_team, {
-						"type": "fortify", "id": fort_id,
-						"target_x": clampf(site.x, 0.0, NetSecurity.MAX_COORD),
-						"target_y": clampf(site.y, 0.0, NetSecurity.MAX_COORD),
-					})
-				else:
-					var w_ids := _collect_ready_ids([sapper], state, difficulty, false)
-					_issue_ai_move(ai_team, w_ids, site, false)
-
-func _run_ai_strategic_weapons(
-	ai_team: int, difficulty: int, enemy_units: Array, enemy_buildings: Array, state: Dictionary
-) -> void:
-	if difficulty < AI.Difficulty.NORMAL or not team_has_tech(ai_team, "strategic_uplinks"):
-		return
-	if elapsed_time < float(state.get("next_strategic_time", 0.0)):
-		return
-	var strike_entries: Array = []
-	for eu in enemy_units:
-		if not is_instance_valid(eu) or eu.is_exploding or eu.stats == null:
-			continue
-		var val := AI.unit_combat_power(float(eu.hp), float(eu.stats.base_damage), float(eu.stats.range_px), int(eu.stats.unit_class))
-		strike_entries.append({"pos": eu.global_position, "value": val})
-	for eb in enemy_buildings:
-		if not is_instance_valid(eb) or eb.is_exploding or eb.stats == null:
-			continue
-		var bid := String(eb.stats.id)
-		var val := 500.0 if eb.stats.is_hq else (260.0 if UnitRegistry.is_production_building(bid) else (180.0 if bid in AI.DEFENSE_BUILDINGS else 140.0))
-		strike_entries.append({"pos": eb.global_position, "value": val})
-	if strike_entries.is_empty():
-		return
-	if difficulty >= AI.Difficulty.HARD and _team_nuke_cooldown(ai_team) <= 0.0:
-		var nuke_pos := AI.choose_strategic_strike_target(strike_entries, 180.0, 480.0)
-		if nuke_pos != Vector2.INF:
-			if _issue_ai_command(ai_team, {
-				"type": "nuke",
-				"x": clampf(nuke_pos.x, 0.0, NetSecurity.MAX_COORD),
-				"y": clampf(nuke_pos.y, 0.0, NetSecurity.MAX_COORD),
-			}):
-				state["next_strategic_time"] = elapsed_time + 12.0
-				return
-	if _team_laser_cooldown(ai_team) <= 0.0:
-		var laser_pos := AI.choose_strategic_strike_target(strike_entries, 95.0, 240.0)
-		if laser_pos != Vector2.INF:
-			if _issue_ai_command(ai_team, {
-				"type": "laser",
-				"x": clampf(laser_pos.x, 0.0, NetSecurity.MAX_COORD),
-				"y": clampf(laser_pos.y, 0.0, NetSecurity.MAX_COORD),
-			}):
-				state["next_strategic_time"] = elapsed_time + 10.0
-
 func _run_ai_turn_for_team(ai_team: int) -> void:
 	# One fog computation per AI turn, shared by every visibility query
 	# below (previously each recomputed the team's whole LOS grid).
@@ -3754,7 +3554,7 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 		)
 
 	# Maintain fog-compliant last-known enemy contact memory (45 s TTL).
-	var squad_pos := _group_centroid(combat_units, ai_base_pos)
+	var squad_pos := AiTurnRef.group_centroid(combat_units, ai_base_pos)
 	var target := _find_nearest_visible_enemy(ai_team, squad_pos, 1100.0)
 	var memory: Dictionary = state["last_known_enemy"]
 	if target != null:
@@ -3794,17 +3594,17 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 		var sent := false
 		if not active_scouts.is_empty():
 			var wp_idx := int(elapsed_time / 20.0) % waypoints.size()
-			sent = _issue_ai_move(ai_team, active_scouts, waypoints[wp_idx], false)
+			sent = AiTurnRef.issue_ai_move(self, ai_team, active_scouts, waypoints[wp_idx], false)
 		if not hurt_scouts.is_empty():
 			var retreat_pt := AI.choose_retreat_point(
 				ai_base_pos, ai_base_pos, 3, repair_positions, GameManager.active_clouds, world_size
 			)
-			sent = _issue_ai_move(ai_team, hurt_scouts, retreat_pt, false) or sent
+			sent = AiTurnRef.issue_ai_move(self, ai_team, hurt_scouts, retreat_pt, false) or sent
 		if sent:
 			state["scout_order_until"] = elapsed_time + AI.order_interval(difficulty) * 2.0
 
 	# 7. Worker tactics: capture damaged enemy factories, repair allies, fortify perimeter.
-	_run_ai_worker_tactics(
+	AiTurnRef.run_worker_tactics(self,
 		ai_team, workers, ai_base_pos, enemy_hint_pos, enemy_buildings, enemy_units,
 		enemy_comp, b_counts, ai_fac, difficulty, state
 	)
@@ -3853,17 +3653,17 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 		var g_retreat := AI.choose_retreat_point(
 			retreat_ground_anchor, ai_base_pos, 0, repair_positions, [], world_size
 		)
-		_issue_ai_move(ai_team, retreat_ground_ids, g_retreat, false)
+		AiTurnRef.issue_ai_move(self, ai_team, retreat_ground_ids, g_retreat, false)
 	if not retreat_air_ids.is_empty():
 		var clouds_for_retreat: Array = GameManager.active_clouds if (difficulty >= AI.Difficulty.NORMAL or bool(doctrine_cfg.get("prefer_clouds", false))) else []
 		var a_retreat := AI.choose_retreat_point(
 			retreat_air_anchor, ai_base_pos, 3, repair_positions, clouds_for_retreat, world_size
 		)
-		_issue_ai_move(ai_team, retreat_air_ids, a_retreat, false)
+		AiTurnRef.issue_ai_move(self, ai_team, retreat_air_ids, a_retreat, false)
 
 	# 9. Role-coordinated squad maneuvers (terrain rally, flanking, standoff, AA, naval).
 	var tactical := str(state["tactical_state"])
-	var target_entries := _build_target_entries(enemy_units, enemy_buildings)
+	var target_entries := AiTurnRef.build_target_entries(enemy_units, enemy_buildings)
 	var rally_inf := AI.choose_tactical_rally(map_data, ai_base_pos, enemy_hint_pos, 0, world_size)
 	var rally_veh := AI.choose_tactical_rally(map_data, ai_base_pos, enemy_hint_pos, 1, world_size)
 	var rally_naval := AI.choose_tactical_rally(map_data, ai_base_pos, enemy_hint_pos, 2, world_size)
@@ -3872,7 +3672,7 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 
 	# 9a. Naval task force & corvette sonar buoys.
 	if not healthy_naval.is_empty():
-		var naval_center := _group_centroid(healthy_naval, ai_base_pos)
+		var naval_center := AiTurnRef.group_centroid(healthy_naval, ai_base_pos)
 		var naval_goal := rally_naval
 		var naval_am := true
 		if tactical == "defend" and closest_intruder != null:
@@ -3888,8 +3688,8 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 				naval_goal = known_enemy_pos
 		else:
 			naval_am = false
-		var naval_ids := _collect_ready_ids(healthy_naval, state, difficulty, force_order)
-		_issue_ai_move(ai_team, naval_ids, naval_goal, naval_am)
+		var naval_ids := AiTurnRef.collect_ready_ids(self, healthy_naval, state, difficulty, force_order)
+		AiTurnRef.issue_ai_move(self, ai_team, naval_ids, naval_goal, naval_am)
 		if difficulty >= AI.Difficulty.NORMAL:
 			for ship in healthy_naval:
 				if ship.stats != null and UnitRegistry.can_deploy_sonar_buoy(String(ship.stats.id)):
@@ -3906,7 +3706,7 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 
 	# 9b. Anti-air detachment prioritizes enemy air wings, otherwise escorts vanguard.
 	if not healthy_aa.is_empty():
-		var aa_center := _group_centroid(healthy_aa, ai_base_pos)
+		var aa_center := AiTurnRef.group_centroid(healthy_aa, ai_base_pos)
 		var aa_goal := rally_veh
 		var aa_am := true
 		var best_aa := AI.choose_best_target({
@@ -3921,12 +3721,12 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 			aa_goal = primary_target_pos
 		else:
 			aa_am = false
-		var aa_ids := _collect_ready_ids(healthy_aa, state, difficulty, force_order)
-		_issue_ai_move(ai_team, aa_ids, aa_goal, aa_am)
+		var aa_ids := AiTurnRef.collect_ready_ids(self, healthy_aa, state, difficulty, force_order)
+		AiTurnRef.issue_ai_move(self, ai_team, aa_ids, aa_goal, aa_am)
 
 	# 9c. Long-range standoff support (artillery, siege mechs, snipers) keeps range & kites.
 	if not healthy_standoff.is_empty():
-		var st_center := _group_centroid(healthy_standoff, ai_base_pos)
+		var st_center := AiTurnRef.group_centroid(healthy_standoff, ai_base_pos)
 		var st_goal := rally_inf
 		var st_am := true
 		var best_st := AI.choose_best_target({
@@ -3948,12 +3748,12 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 			st_goal = primary_target_pos
 		else:
 			st_am = false
-		var st_ids := _collect_ready_ids(healthy_standoff, state, difficulty, force_order)
-		_issue_ai_move(ai_team, st_ids, st_goal, st_am)
+		var st_ids := AiTurnRef.collect_ready_ids(self, healthy_standoff, state, difficulty, force_order)
+		AiTurnRef.issue_ai_move(self, ai_team, st_ids, st_goal, st_am)
 
 	# 9d. Fast raiders / stealth infiltrators / strike bombers execute flanking economy raids.
 	if not healthy_raiders.is_empty():
-		var r_center := _group_centroid(healthy_raiders, ai_base_pos)
+		var r_center := AiTurnRef.group_centroid(healthy_raiders, ai_base_pos)
 		var r_goal := rally_inf
 		var r_am := true
 		match tactical:
@@ -3972,12 +3772,12 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 					r_goal = raid_target
 			_:
 				r_am = false
-		var r_ids := _collect_ready_ids(healthy_raiders, state, difficulty, force_order)
-		_issue_ai_move(ai_team, r_ids, r_goal, r_am)
+		var r_ids := AiTurnRef.collect_ready_ids(self, healthy_raiders, state, difficulty, force_order)
+		AiTurnRef.issue_ai_move(self, ai_team, r_ids, r_goal, r_am)
 
 	# 9e. Main vanguard pushes prioritized primary target or holds cover-rich rally.
 	if not healthy_vanguard.is_empty():
-		var v_center := _group_centroid(healthy_vanguard, ai_base_pos)
+		var v_center := AiTurnRef.group_centroid(healthy_vanguard, ai_base_pos)
 		var v_goal := rally_inf
 		var v_am := true
 		match tactical:
@@ -4002,11 +3802,11 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 			_:
 				v_goal = rally_veh if own_comp.get("vehicle", 0) > own_comp.get("infantry", 0) else rally_inf
 				v_am = false
-		var v_ids := _collect_ready_ids(healthy_vanguard, state, difficulty, force_order)
-		_issue_ai_move(ai_team, v_ids, v_goal, v_am)
+		var v_ids := AiTurnRef.collect_ready_ids(self, healthy_vanguard, state, difficulty, force_order)
+		AiTurnRef.issue_ai_move(self, ai_team, v_ids, v_goal, v_am)
 
 	# 10. Late-game fog-compliant Orbital Laser / Nuclear strikes on high-value clusters.
-	_run_ai_strategic_weapons(ai_team, difficulty, enemy_units, enemy_buildings, state)
+	AiTurnRef.run_strategic_weapons(self, ai_team, difficulty, enemy_units, enemy_buildings, state)
 	_sync_legacy_ai_state(ai_team, state)
 
 ## AI decisions always leave the host through the normal command pipeline so
@@ -4024,38 +3824,13 @@ func _issue_ai_command(team: int, cmd: Dictionary) -> bool:
 	return apply_command(clean, true)
 
 func _ai_state(team: int) -> Dictionary:
-	if ai_states.has(team):
-		return ai_states[team]
-	var state: Dictionary = {
-		"tech_tier": 1,
-		"tactical_state": "rally",
-		"retreat_until": {},
-		"next_build_time": 0.0,
-		"next_train_time": 0.0,
-		"next_strategic_time": 0.0,
-		"order_until": {},
-		"scout_order_until": 0.0,
-		"last_known_enemy": {},
-	}
-	if team == 1:
-		state["tech_tier"] = ai_tech_tier
-		state["tactical_state"] = ai_tactical_state
-		state["retreat_until"] = ai_retreat_until
-		state["next_build_time"] = ai_next_build_time
-		state["next_train_time"] = ai_next_train_time
-		state["order_until"] = ai_order_until
-	ai_states[team] = state
-	return state
+	return AiTurnRef.ai_state(self, team)
 
 func _sync_legacy_ai_state(team: int, state: Dictionary) -> void:
-	if team != 1:
-		return
-	ai_tech_tier = int(state["tech_tier"])
-	ai_tactical_state = str(state["tactical_state"])
-	ai_retreat_until = state["retreat_until"]
-	ai_next_build_time = float(state["next_build_time"])
-	ai_next_train_time = float(state["next_train_time"])
-	ai_order_until = state["order_until"]
+	AiTurnRef.sync_legacy_ai_state(self, team, state)
+
+func _build_ai_structure(ai_team: int, bid: String, ai_base_pos: Vector2, enemy_units: Array) -> bool:
+	return AiTurnRef.build_ai_structure(self, ai_team, bid, ai_base_pos, enemy_units)
 
 func _enemy_units(team: int) -> Array:
 	var out: Array = []
