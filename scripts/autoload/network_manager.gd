@@ -8,6 +8,7 @@ const IceConfigRef := preload("res://scripts/core/ice_config.gd")
 const DedicatedArgsRef := preload("res://scripts/core/dedicated_args.gd")
 const LobbyStagingRef := preload("res://scripts/core/lobby_staging.gd")
 const LobbyLifecycleRef := preload("res://scripts/core/lobby_lifecycle.gd")
+const RtcTransportRef := preload("res://scripts/game/rtc_transport.gd")
 
 # Secure P2P session manager: lobby handshake, host-authoritative command
 # validation, rate limiting, replay protection, disconnect grace, host
@@ -193,7 +194,7 @@ func join_game(
 ## Close the transport without touching session state (used before a
 ## reconnect attempt so the game scene and lobby seat survive).
 func _teardown_peer() -> void:
-	_close_rtc()
+	RtcTransportRef.close_rtc(self)
 	_old_enet_peer = null
 	if multiplayer.multiplayer_peer != null:
 		multiplayer.multiplayer_peer.close()
@@ -540,7 +541,7 @@ func _process(_delta: float) -> void:
 		_pure_begin_at_ms = -1.0
 		_srv_begin_match.rpc()
 	if _rtc != null:
-		_rtc_poll(now)
+		RtcTransportRef.rtc_poll(self, now)
 
 func _host_watchdog(now: float) -> void:
 	if _dedicated_expected > 0 and int(lobby.phase) == int(LobbyState.Phase.LOBBY):
@@ -810,8 +811,8 @@ func _srv_begin_match() -> void:
 	_begin_received_ms = _now()
 	_tick_sync_pending = true
 	if _manual_pure_guest:
-		if _rtc != null and not _rtc_promoted and _all_rtc_connected():
-			_promote_rtc()
+		if _rtc != null and not _rtc_promoted and RtcTransportRef.all_rtc_connected(self):
+			RtcTransportRef.promote_rtc(self)
 		_stage_from_lobby()
 	_enter_match()
 
@@ -819,19 +820,19 @@ func _srv_begin_match() -> void:
 func _srv_rtc(from_id: int, kind: String, payload: Dictionary) -> void:
 	if not _from_server() or _rtc == null:
 		return
-	_handle_rtc_signal(from_id, kind, payload)
+	RtcTransportRef.handle_rtc_signal(self, from_id, kind, payload)
 
 @rpc("authority", "call_remote", "reliable")
 func _srv_promote() -> void:
 	if not _from_server():
 		return
-	_promote_rtc()
+	RtcTransportRef.promote_rtc(self)
 
 @rpc("authority", "call_remote", "reliable")
 func _srv_rtc_abort() -> void:
 	if not _from_server():
 		return
-	_discard_rtc()
+	RtcTransportRef.discard_rtc(self)
 
 # =====================================================================
 # Incoming RPCs — WebRTC signaling relay (client → host)
@@ -871,7 +872,7 @@ func _cli_rtc_abort() -> void:
 		return
 	if _rtc != null:
 		_srv_rtc_abort.rpc()
-		_discard_rtc()
+		RtcTransportRef.discard_rtc(self)
 		_finish_start()
 
 # =====================================================================
@@ -894,7 +895,7 @@ func _stage_from_lobby() -> void:
 		and _wants_rtc()
 		and not is_host() and _rtc == null and not _rtc_failed and not _rtc_promoted
 	):
-		_begin_webrtc_client()
+		RtcTransportRef.begin_webrtc_client(self)
 
 func _if_all_ready_begin_webrtc_or_finish() -> void:
 	if state != State.HOSTING or lobby.phase != LobbyState.Phase.STARTING:
@@ -904,14 +905,14 @@ func _if_all_ready_begin_webrtc_or_finish() -> void:
 			return
 	if _wants_rtc():
 		if _rtc == null and not _rtc_failed:
-			_begin_webrtc_host()
+			RtcTransportRef.begin_webrtc_host(self)
 			return
-		if not _rtc_failed and not _all_rtc_connected():
+		if not _rtc_failed and not RtcTransportRef.all_rtc_connected(self):
 			return
 		if _rtc != null:
 			if _has_peer():
 				_srv_promote.rpc()
-			_promote_rtc()
+			RtcTransportRef.promote_rtc(self)
 	_finish_start()
 
 func _finish_start() -> void:
@@ -1010,13 +1011,13 @@ func manual_signal_apply(text: String) -> bool:
 				_manual_pure_guest = false
 				_rtc = null
 				continue
-			_rtc_add_conn(1)
+			RtcTransportRef.rtc_add_conn(self, 1)
 			_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
 			applied = true
 			continue
 		if _rtc == null or not _rtc_conns.has(from_id):
 			continue
-		_handle_rtc_signal(from_id, kind, payload)
+		RtcTransportRef.handle_rtc_signal(self, from_id, kind, payload)
 		applied = true
 	return applied
 
@@ -1045,7 +1046,7 @@ func start_manual_host(pname: String = "Host") -> Error:
 		_rtc = null
 		return err
 	_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
-	_rtc_add_conn(2)
+	RtcTransportRef.rtc_add_conn(self, 2)
 	state = State.HOSTING
 	print("[BroWarz] Manual WebRTC host up: copy the signal lines from the lobby panel to your guest.")
 	return OK
@@ -1063,167 +1064,11 @@ func _finish_start_pure() -> bool:
 	_enter_match()
 	return true
 
-func _begin_webrtc_host() -> void:
-	_rtc = WebRTCMultiplayerPeer.new()
-	if _rtc.create_server() != OK:
-		_webrtc_give_up()
-		return
-	for pid in lobby.connected_ids():
-		if pid == 1:
-			continue
-		_rtc_add_conn(pid)
-	_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
-	if _is_manual_rtc() and lobby.connected_ids().size() != 2:
-		# Copy/paste signaling is a 2-peer mesh only; degrade to ENet.
-		_webrtc_give_up()
-
-func _begin_webrtc_client() -> void:
-	_rtc = WebRTCMultiplayerPeer.new()
-	if _rtc.create_client(_my_id()) != OK:
-		_webrtc_give_up()
-		return
-	_rtc_add_conn(1)
-	_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
-	if _is_manual_rtc() and lobby.connected_ids().size() != 2:
-		_webrtc_give_up()
-
-
-
-func _rtc_add_conn(pid: int) -> void:
-	var conn := WebRTCPeerConnection.new()
-	var cfg: Dictionary = IceConfigRef.build_config(String(lobby.setting("stun_url", "")), String(lobby.setting("turn_url", "")), SettingsManager if is_instance_valid(SettingsManager) else null)
-	if not cfg.is_empty():
-		conn.initialize(cfg)
-	conn.session_description_created.connect(_on_rtc_sdp.bind(pid))
-	conn.ice_candidate_created.connect(_on_rtc_ice.bind(pid))
-	_rtc.add_peer(conn, pid)
-	_rtc_conns[pid] = conn
-	# The lower peer id initiates the offer (host = 1 always offers).
-	if _my_id() < pid:
-		conn.create_offer()
-
 func _on_rtc_sdp(type: String, sdp: String, pid: int) -> void:
-	if _rtc == null or not _rtc_conns.has(pid):
-		return
-	var conn: WebRTCPeerConnection = _rtc_conns[pid]
-	conn.set_local_description(type, sdp)
-	if _is_manual_rtc():
-		_manual_queue(pid, "desc", {"type": type, "sdp": sdp})
-	elif _i_am_server():
-		_srv_rtc.rpc_id(pid, 1, "desc", {"type": type, "sdp": sdp})
-	else:
-		_cli_rtc.rpc_id(1, "desc", pid, {"type": type, "sdp": sdp})
+	RtcTransportRef.on_rtc_sdp(self, type, sdp, pid)
 
 func _on_rtc_ice(media: String, index: int, sdp_name: String, pid: int) -> void:
-	if _rtc == null or not _rtc_conns.has(pid):
-		return
-	var payload := {"media": media, "index": index, "name": sdp_name}
-	if _is_manual_rtc():
-		_manual_queue(pid, "ice", payload)
-	elif _i_am_server():
-		_srv_rtc.rpc_id(pid, 1, "ice", payload)
-	else:
-		_cli_rtc.rpc_id(1, "ice", pid, payload)
-
-func _handle_rtc_signal(from_id: int, kind: String, payload: Dictionary) -> void:
-	if _rtc == null or not _rtc_conns.has(from_id):
-		return
-	var conn: WebRTCPeerConnection = _rtc_conns[from_id]
-	if not ManualSignalRef.payload_ok(kind, payload):
-		return
-	match kind:
-		"desc":
-			conn.set_remote_description(str(payload.get("type", "")), str(payload.get("sdp", "")))
-		"ice":
-			conn.add_ice_candidate(str(payload.get("media", "")), int(payload.get("index", -1)), str(payload.get("name", "")))
-
-func _rtc_poll(now: float) -> void:
-	if _rtc == null:
-		return
-	_rtc.poll()
-	for pid in _rtc_conns.keys():
-		var conn: WebRTCPeerConnection = _rtc_conns[pid]
-		var st := conn.get_connection_state()
-		if st == WebRTCPeerConnection.STATE_FAILED:
-			_webrtc_give_up()
-			return
-	if (_manual_pure_host or _manual_pure_guest) and not _rtc_promoted and _all_rtc_connected():
-		_promote_rtc()
-		if _manual_pure_host:
-			_finish_start_pure()
-		return
-	if not _rtc_ready_reported and _all_rtc_connected():
-		_rtc_ready_reported = true
-		if _i_am_server():
-			_rtc_remote_ready[1] = true
-			_if_all_ready_begin_webrtc_or_finish()
-		else:
-			_cli_rtc_ready.rpc_id(1)
-	if now > _rtc_deadline_ms:
-		_webrtc_give_up()
-
-func _all_rtc_connected() -> bool:
-	if _rtc == null or _rtc_conns.is_empty():
-		return false
-	for pid in _rtc_conns.keys():
-		var conn: WebRTCPeerConnection = _rtc_conns[pid]
-		if conn.get_connection_state() != WebRTCPeerConnection.STATE_CONNECTED:
-			return false
-	return true
-
-func _webrtc_give_up() -> void:
-	# Degrade gracefully: the match runs on ENet instead.
-	if _rtc == null:
-		return
-	_discard_rtc()
-	if _manual_pure_host or _manual_pure_guest:
-		# Pure manual has no ENet fallback transport to degrade to.
-		_manual_pure_host = false
-		_manual_pure_guest = false
-		_pure_begin_at_ms = -1.0
-		print("[BroWarz] Manual WebRTC timed out/failed; exchange fresh signal lines to retry.")
-		return
-	if _i_am_server():
-		_srv_rtc_abort.rpc()
-		if lobby.phase == LobbyState.Phase.STARTING:
-			_finish_start()
-	else:
-		_cli_rtc_abort.rpc_id(1)
-
-func _promote_rtc() -> void:
-	if _rtc == null:
-		return
-	_old_enet_peer = multiplayer.multiplayer_peer
-	multiplayer.multiplayer_peer = _rtc
-	_rtc = null
-	_rtc_conns.clear()
-	_rtc_promoted = true
-	if _old_enet_peer != null:
-		_old_enet_peer.close()
-	_old_enet_peer = null
-
-func _discard_rtc() -> void:
-	if _rtc == null:
-		return
-	for pid in _rtc_conns.keys():
-		var conn: WebRTCPeerConnection = _rtc_conns[pid]
-		conn.close()
-	_rtc_conns.clear()
-	_rtc.close()
-	_rtc = null
-	_rtc_ready_reported = false
-	_rtc_remote_ready.clear()
-	_rtc_deadline_ms = -1.0
-	_rtc_failed = true
-
-func _close_rtc() -> void:
-	_rtc_failed = false
-	_discard_rtc()
-	_rtc_failed = false
-
-# =====================================================================
-# Delivery helpers
-# =====================================================================
+	RtcTransportRef.on_rtc_ice(self, media, index, sdp_name, pid)
 
 func _deliver(clean: Dictionary) -> void:
 	if not _has_game():
