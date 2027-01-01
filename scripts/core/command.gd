@@ -7,6 +7,9 @@ enum Type {
 	TRAIN, FORTIFY, EMBARK, DISEMBARK, TECH, ORBITAL, NUKE,
 	CAPTURE, DEMOLISH, DIPLOMACY, SONAR_BUOY,
 	GUARD, CHAT, SURRENDER,
+	# Appended at the end (v0.2.0): rally points, queue cancel and tactical
+	# pings go through the host pipeline like every other human order.
+	RALLY, CANCEL_QUEUE, PING,
 }
 
 var type: Type = Type.MOVE

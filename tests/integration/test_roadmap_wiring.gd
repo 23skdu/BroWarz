@@ -779,3 +779,67 @@ func test_chat_surrender_ai_takeover_webrtc_ui_replay_live_and_telemetry():
 	assert_true(lobby_ui.ice_box.visible)
 	assert_true(String(lobby_ui.ice_diag_label.text).contains("stun.example.com"))
 	NetworkManager.leave()
+
+func test_local_team_selection_and_networked_rally_cancel_ping():
+	# P2P teams 1-3 must be able to select their own units/buildings: the old
+	# team==0 hardcode left every non-zero seat unable to click anything.
+	var game := _new_game()
+	var orig_team: int = GameManager.local_team
+	GameManager.local_team = 1
+	var enemy_units: Array = game._get_team_units(1)
+	assert_gt(enemy_units.size(), 0)
+	var enemy: Node2D = enemy_units[0]
+	game._complete_selection(enemy.global_position, enemy.global_position, false)
+	assert_eq(game.selected_units.size(), 1)
+	assert_eq(int(game.selected_units[0].team), 1)
+	var local_units: Array = game._get_team_units(orig_team)
+	if not local_units.is_empty():
+		var local: Node2D = local_units[0]
+		game._complete_selection(local.global_position, local.global_position, false)
+		assert_eq(game.selected_units.size(), 0, "foreign-team units must not select")
+	GameManager.local_team = orig_team
+
+	# Rally/cancel/ping are host-pipeline commands now: wrong team rejected,
+	# owning team applied, and each accepted order lands in the replay log.
+	var hq: Node2D = game._find_team_hq(0)
+	var barracks: Node2D = game._spawn_building_by_id("barracks", hq.global_position + Vector2(120, 0), 0)
+	var rally_pos: Vector2 = barracks.global_position + Vector2(96, 48)
+	assert_false(game.apply_command({
+		"type": "rally", "team": 1,
+		"x": barracks.global_position.x, "y": barracks.global_position.y,
+		"rally_x": rally_pos.x, "rally_y": rally_pos.y,
+	}))
+	assert_true(game.apply_command({
+		"type": "rally", "team": 0,
+		"x": barracks.global_position.x, "y": barracks.global_position.y,
+		"rally_x": rally_pos.x, "rally_y": rally_pos.y,
+	}))
+	assert_true(bool(barracks.has_rally))
+	assert_eq(barracks.rally_point, rally_pos)
+	var rally_cmd := Command.from_dict(game.replay_log.commands[game.replay_log.command_count() - 1])
+	assert_eq(rally_cmd.type, Command.Type.RALLY)
+	var rally_back: Dictionary = game._command_to_dict(rally_cmd)
+	assert_eq(String(rally_back["type"]), "rally")
+	assert_almost_eq(float(rally_back["rally_x"]), rally_pos.x, 0.01)
+
+	ResourceManager.get_wallet(0)[Economy.Res.IRON] = 500
+	ResourceManager.get_wallet(0)[Economy.Res.FOOD] = 500
+	assert_true(game.apply_command({"type": "train", "team": 0, "id": "riflebot"}))
+	assert_eq(barracks.production_queue.size(), 1)
+	assert_false(game.apply_command({
+		"type": "cancel_queue", "team": 1,
+		"target_x": barracks.global_position.x, "target_y": barracks.global_position.y,
+	}))
+	assert_eq(barracks.production_queue.size(), 1, "foreign cancel must not drain the queue")
+	assert_true(game.apply_command({
+		"type": "cancel_queue", "team": 0,
+		"target_x": barracks.global_position.x, "target_y": barracks.global_position.y,
+	}))
+	assert_eq(barracks.production_queue.size(), 0)
+
+	# Pings append through apply_command and are capped so spam cannot grow
+	# the marker list without bound.
+	game.tactical_pings.clear()
+	for i in range(15):
+		assert_true(game.apply_command({"type": "ping", "team": 0, "target_x": 100.0 + i, "target_y": 200.0}))
+	assert_eq(game.tactical_pings.size(), 12)

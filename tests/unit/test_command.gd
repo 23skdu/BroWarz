@@ -21,6 +21,17 @@ func test_unit_ids_packed():
 	assert_eq(c2.unit_ids.size(), 2)
 	assert_eq(c2.unit_ids[1], 6)
 
+func test_rally_cancel_queue_and_ping_types_roundtrip():
+	for t in [Command.Type.RALLY, Command.Type.CANCEL_QUEUE, Command.Type.PING]:
+		var c := Command.new()
+		c.type = t
+		c.tick = 8
+		c.target_pos = Vector2(10, 20)
+		c.build_type = "500,600,0"
+		var c2 := Command.from_dict(c.to_dict())
+		assert_eq(c2.type, t)
+		assert_eq(c2.build_type, "500,600,0")
+
 func test_capture_and_demolish_types_roundtrip():
 	for t in [Command.Type.CAPTURE, Command.Type.DEMOLISH]:
 		var c := Command.new()

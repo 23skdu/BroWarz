@@ -20,6 +20,7 @@ const ALLOWED_COMMAND_TYPES: Array[String] = [
 	"move", "hold", "stop", "patrol", "guard", "train", "build", "fortify",
 	"tech", "laser", "nuke", "embark", "disembark",
 	"capture", "demolish", "diplomacy", "sonar_buoy", "chat", "surrender",
+	"rally", "cancel_queue", "ping",
 ]
 const ALLOWED_TRANSPORTS: Array[String] = ["enet", "webrtc"]
 const ALLOWED_CHAT_SCOPES: Array[String] = ["all", "team"]
@@ -353,6 +354,28 @@ static func sanitize_command(raw: Variant) -> Dictionary:
 			if not _sanitize_target(d, out):
 				return {}
 		"demolish":
+			if not _sanitize_target(d, out):
+				return {}
+		"rally":
+			# x/y address the building (resolved host-side); rally_x/rally_y
+			# is the new rally point. "reset" restores the default offset.
+			if not _sanitize_target(d, out):
+				return {}
+			var rv = d.get("reset", false)
+			out["reset"] = rv if (rv is bool) else false
+			if not bool(out["reset"]):
+				var rx := _opt_float(d, "rally_x", NAN)
+				var ry := _opt_float(d, "rally_y", NAN)
+				if is_nan(rx) or is_nan(ry):
+					return {}
+				out["rally_x"] = clampf(rx, 0.0, MAX_COORD)
+				out["rally_y"] = clampf(ry, 0.0, MAX_COORD)
+		"cancel_queue":
+			if not _sanitize_target(d, out):
+				return {}
+			# -1 = last queued item (the HUD cancel button); clamp index range.
+			out["index"] = clampi(_opt_int(d, "index", -1), -1, 63)
+		"ping":
 			if not _sanitize_target(d, out):
 				return {}
 		"laser", "nuke":

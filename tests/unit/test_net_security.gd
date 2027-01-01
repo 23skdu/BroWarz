@@ -143,3 +143,43 @@ func test_sanitize_patrol_guard_chat_surrender_and_ice_urls():
 	})
 	assert_eq(ice_cfg["stun_url"], "stun:stun.example.org:3478")
 	assert_false(ice_cfg.has("turn_url"))
+
+func test_sanitize_rally_cancel_queue_and_ping_commands():
+	var rally := NetSecurity.sanitize_command({
+		"type": "rally", "seq": 30, "x": 500.0, "y": 600.0, "rally_x": 700.0, "rally_y": 800.0,
+	})
+	assert_eq(rally["type"], "rally")
+	assert_eq(rally["x"], 500.0)
+	assert_eq(rally["rally_x"], 700.0)
+	assert_false(bool(rally["reset"]))
+	# Reset form needs no rally point; set form without one is rejected.
+	var reset := NetSecurity.sanitize_command({
+		"type": "rally", "seq": 31, "x": 500.0, "y": 600.0, "reset": true,
+	})
+	assert_true(bool(reset["reset"]))
+	assert_true(NetSecurity.sanitize_command({
+		"type": "rally", "seq": 32, "x": 500.0, "y": 600.0,
+	}).is_empty())
+	# Out-of-range rally coordinates are clamped, not trusted.
+	var clamped := NetSecurity.sanitize_command({
+		"type": "rally", "seq": 33, "x": 500.0, "y": 600.0, "rally_x": 99999.0, "rally_y": -50.0,
+	})
+	assert_eq(clamped["rally_x"], NetSecurity.MAX_COORD)
+	assert_eq(clamped["rally_y"], 0.0)
+	var cancel := NetSecurity.sanitize_command({
+		"type": "cancel_queue", "seq": 34, "target_x": 500.0, "target_y": 600.0, "index": 999,
+	})
+	assert_eq(cancel["type"], "cancel_queue")
+	assert_eq(int(cancel["index"]), 63)
+	var cancel_last := NetSecurity.sanitize_command({
+		"type": "cancel_queue", "seq": 35, "target_x": 500.0, "target_y": 600.0,
+	})
+	assert_eq(int(cancel_last["index"]), -1)
+	var ping := NetSecurity.sanitize_command({
+		"type": "ping", "seq": 36, "target_x": 123.0, "target_y": 456.0,
+	})
+	assert_eq(ping["type"], "ping")
+	assert_eq(ping["x"], 123.0)
+	assert_true(NetSecurity.sanitize_command({
+		"type": "ping", "seq": 37, "target_x": 123.0,
+	}).is_empty())

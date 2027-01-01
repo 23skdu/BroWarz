@@ -236,6 +236,13 @@ func cancel_last_queued() -> String:
 	_refresh_queue_label()
 	return cancelled
 
+func cancel_queued_at(index: int) -> String:
+	if index < 0 or index >= production_queue.size():
+		return ""
+	var cancelled := Production.cancel(production_queue, index)
+	_refresh_queue_label()
+	return cancelled
+
 func _draw():
 	if is_exploding:
 		var prog := clampf(explode_timer / 0.75, 0.0, 1.0)

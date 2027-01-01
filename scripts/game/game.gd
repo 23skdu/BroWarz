@@ -961,8 +961,9 @@ func _on_minimap_order(world_pos: Vector2) -> void:
 	_issue_move_order(world_pos, Input.is_key_pressed(KEY_A))
 
 func _on_minimap_ping(world_pos: Vector2) -> void:
-	tactical_pings.append({"pos": world_pos, "timer": 4.0})
-	queue_redraw()
+	# Pings travel the host pipeline like every other order so all peers
+	# (and replays) see the same tactical markers, not just the sender.
+	submit_player_command({"type": "ping", "target_x": world_pos.x, "target_y": world_pos.y})
 
 func _map_world_size() -> Vector2:
 	if map_data == null:
@@ -1308,8 +1309,7 @@ func _unhandled_input(event):
 			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed and Input.is_key_pressed(KEY_ALT):
-				tactical_pings.append({"pos": world_pos, "timer": 4.0})
-				queue_redraw()
+				_on_minimap_ping(world_pos)
 				return
 			if event.pressed and not pending_build_id.is_empty():
 				var bid := pending_build_id
@@ -1338,8 +1338,13 @@ func _unhandled_input(event):
 				pending_build_id = ""
 				pending_target_action = ""
 				return
-			if is_instance_valid(selected_building) and selected_building.team == 0:
-				selected_building.set_rally(world_pos)
+			if is_instance_valid(selected_building) and selected_building.team == GameManager.local_team:
+				submit_player_command({
+					"type": "rally",
+					"x": selected_building.global_position.x,
+					"y": selected_building.global_position.y,
+					"rally_x": world_pos.x, "rally_y": world_pos.y,
+				})
 			else:
 				_issue_move_order(world_pos, Input.is_key_pressed(KEY_A))
 	elif event is InputEventMouseMotion and drag_selecting:
@@ -1360,9 +1365,9 @@ func _complete_selection(start_p: Vector2, end_p: Vector2, additive: bool, doubl
 
 	if start_p.distance_to(end_p) < 12.0:
 		var clicked = _unit_at(end_p)
-		if clicked and clicked.team == 0:
+		if clicked and int(clicked.team) == GameManager.local_team:
 			if double_click and clicked.stats:
-				for u in _get_team_units(0):
+				for u in _get_team_units(GameManager.local_team):
 					if u.stats and u.stats.id == clicked.stats.id:
 						u.selected = true
 						if not selected_units.has(u):
@@ -1375,13 +1380,13 @@ func _complete_selection(start_p: Vector2, end_p: Vector2, additive: bool, doubl
 					selected_units.append(clicked)
 		else:
 			var bld := _building_at(end_p)
-			if bld and bld.team == 0:
+			if bld and int(bld.team) == GameManager.local_team:
 				selected_building = bld
 				bld.selected = true
 	else:
 		var rect := Rect2(start_p, end_p - start_p).abs()
 		for u in units_container.get_children():
-			if is_instance_valid(u) and not u.is_exploding and u.team == 0 and rect.has_point(u.global_position):
+			if is_instance_valid(u) and not u.is_exploding and int(u.team) == GameManager.local_team and rect.has_point(u.global_position):
 				u.selected = true
 				if not selected_units.has(u):
 					selected_units.append(u)
@@ -1393,7 +1398,7 @@ func _issue_move_order(target: Vector2, is_attack_move: bool = true) -> void:
 	if ids.is_empty():
 		return
 	var cmd := {
-		"type": "move", "team": 0, "unit_ids": ids,
+		"type": "move", "team": GameManager.local_team, "unit_ids": ids,
 		"target_x": target.x, "target_y": target.y,
 		"attack_move": is_attack_move,
 		"formation": formation_style,
@@ -1778,6 +1783,19 @@ func apply_command(cmd: Dictionary, internal: bool = false) -> bool:
 			ok = _apply_diplomacy(team, String(cmd.get("action", "")), int(cmd.get("target_team", -1)))
 		"sonar_buoy":
 			ok = _deploy_sonar_buoys(team, _command_units(team, cmd), _cmd_world_target(cmd))
+		"rally":
+			var rally_pos := Vector2(float(cmd.get("rally_x", 0.0)), float(cmd.get("rally_y", 0.0)))
+			ok = _set_building_rally_for_team(team, _cmd_world_target(cmd), rally_pos, bool(cmd.get("reset", false)))
+		"cancel_queue":
+			ok = _cancel_building_queue_for_team(team, _cmd_world_target(cmd), int(cmd.get("index", -1)))
+		"ping":
+			var ping_pos := _cmd_world_target(cmd)
+			if ping_pos != Vector2.INF:
+				tactical_pings.append({"pos": ping_pos, "timer": 4.0})
+				while tactical_pings.size() > 12:
+					tactical_pings.pop_front()
+				queue_redraw()
+				ok = true
 		"chat":
 			ok = _receive_chat_message(team, String(cmd.get("text", "")), String(cmd.get("scope", "all")))
 		"surrender":
@@ -1827,6 +1845,9 @@ func _record_replay_command(cmd: Dictionary, ctype: String, team: int) -> void:
 		"sonar_buoy": c.type = Command.Type.SONAR_BUOY
 		"chat": c.type = Command.Type.CHAT
 		"surrender": c.type = Command.Type.SURRENDER
+		"rally": c.type = Command.Type.RALLY
+		"cancel_queue": c.type = Command.Type.CANCEL_QUEUE
+		"ping": c.type = Command.Type.PING
 	c.tick = int(elapsed_time * 60.0)
 	c.player_id = team
 	c.target_pos = _cmd_world_target(cmd)
@@ -1840,6 +1861,14 @@ func _record_replay_command(cmd: Dictionary, ctype: String, team: int) -> void:
 		c.build_type = String(cmd.get("id", ""))
 	if ctype == "diplomacy":
 		c.target_id = int(cmd.get("target_team", -1))
+	if ctype == "rally":
+		# target_pos carries the rally point; build_type carries the building
+		# position + reset flag ("bx,by,reset") so playback can resolve it.
+		var bpos := _cmd_world_target(cmd)
+		c.target_pos = Vector2(float(cmd.get("rally_x", bpos.x)), float(cmd.get("rally_y", bpos.y)))
+		c.build_type = "%d,%d,%d" % [int(bpos.x), int(bpos.y), 1 if bool(cmd.get("reset", false)) else 0]
+	if ctype == "cancel_queue":
+		c.build_type = str(int(cmd.get("index", -1)))
 	var ids: Array = cmd.get("unit_ids", [])
 	# Non-unit orders must not inherit whatever happened to be selected.
 	if ids.is_empty() and ctype in ["move", "patrol", "guard", "hold", "stop", "embark", "disembark"]:
@@ -1911,17 +1940,49 @@ func _enter_target_mode(action: String) -> void:
 		status_label.text = "Target %s: Left-Click coordinates, Right-Click to cancel" % action.to_upper()
 
 func _cancel_selected_building_queue() -> void:
-	if is_instance_valid(selected_building) and selected_building.team == GameManager.local_team and selected_building.has_method("cancel_last_queued"):
-		var cancelled: String = selected_building.cancel_last_queued()
-		if not cancelled.is_empty() and is_instance_valid(status_label):
-			status_label.text = "Cancelled queued %s" % cancelled
+	if is_instance_valid(selected_building) and int(selected_building.team) == GameManager.local_team:
+		submit_player_command({
+			"type": "cancel_queue",
+			"target_x": selected_building.global_position.x,
+			"target_y": selected_building.global_position.y,
+		})
 
 func _reset_selected_building_rally() -> void:
-	if is_instance_valid(selected_building) and selected_building.team == GameManager.local_team:
-		selected_building.has_rally = false
-		selected_building.rally_point = selected_building.global_position + (Vector2(56, 56) if selected_building.team == 0 else Vector2(-56, -56))
-		if is_instance_valid(status_label):
-			status_label.text = "Reset rally point for %s" % selected_building.stats.display_name
+	if is_instance_valid(selected_building) and int(selected_building.team) == GameManager.local_team:
+		submit_player_command({
+			"type": "rally", "reset": true,
+			"x": selected_building.global_position.x,
+			"y": selected_building.global_position.y,
+		})
+
+## Host-side rally application: the building is resolved by position and
+## must belong to the commanding team. Returns true when applied.
+func _set_building_rally_for_team(team: int, building_pos: Vector2, rally_pos: Vector2, reset: bool) -> bool:
+	var target := _building_at(building_pos)
+	if target == null or int(target.team) != team or not target.has_method("set_rally"):
+		return false
+	if reset:
+		target.has_rally = false
+		target.rally_point = target.global_position + (Vector2(56, 56) if team == 0 else Vector2(-56, -56))
+	else:
+		target.set_rally(rally_pos)
+	if team == GameManager.local_team and is_instance_valid(status_label) and target.stats != null:
+		status_label.text = "Reset rally point for %s" % target.stats.display_name if reset else "Rally point set for %s" % target.stats.display_name
+	return true
+
+## Host-side queue cancellation (index -1 cancels the last queued item).
+## Refunds are handled with the production queue in step 2 of the roadmap;
+## this path already routes through the pipeline so peers stay in sync.
+func _cancel_building_queue_for_team(team: int, building_pos: Vector2, index: int) -> bool:
+	var target := _building_at(building_pos)
+	if target == null or int(target.team) != team or not target.has_method("cancel_last_queued"):
+		return false
+	var cancelled: String = target.cancel_queued_at(index) if (index >= 0 and target.has_method("cancel_queued_at")) else target.cancel_last_queued()
+	if cancelled.is_empty():
+		return false
+	if team == GameManager.local_team and is_instance_valid(status_label):
+		status_label.text = "Cancelled queued %s" % cancelled
+	return true
 
 func _demolish_selected_building() -> void:
 	if is_instance_valid(selected_building) and selected_building.team == GameManager.local_team:
@@ -2183,6 +2244,22 @@ func _command_to_dict(c: Command) -> Dictionary:
 		Command.Type.SURRENDER:
 			d["type"] = "surrender"
 			d["action"] = c.build_type if not c.build_type.is_empty() else "propose"
+		Command.Type.RALLY:
+			d["type"] = "rally"
+			var parts := c.build_type.split(",")
+			if parts.size() >= 3:
+				d["x"] = float(parts[0])
+				d["y"] = float(parts[1])
+				d["target_x"] = float(parts[0])
+				d["target_y"] = float(parts[1])
+				d["reset"] = parts[2] == "1"
+			d["rally_x"] = c.target_pos.x
+			d["rally_y"] = c.target_pos.y
+		Command.Type.CANCEL_QUEUE:
+			d["type"] = "cancel_queue"
+			d["index"] = int(c.build_type) if c.build_type.is_valid_int() else -1
+		Command.Type.PING:
+			d["type"] = "ping"
 		_:
 			return {}
 	return d
@@ -2658,10 +2735,22 @@ func _unit_at(pos: Vector2):
 	return null
 
 func _building_at(pos: Vector2) -> Node2D:
+	# Footprint-aware: a click anywhere inside the building rect counts, not
+	# just within 28px of its center (large tier-3 hulls are 48px+ wide).
+	var best: Node2D = null
+	var best_dist := INF
 	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not ("is_exploding" in b and b.is_exploding) and b.global_position.distance_to(pos) < 28.0:
-			return b
-	return null
+		if not is_instance_valid(b) or ("is_exploding" in b and b.is_exploding):
+			continue
+		var dist: float = b.global_position.distance_to(pos)
+		var half := Vector2(14.0, 14.0)
+		if "stats" in b and b.stats != null:
+			half = Vector2(float(b.stats.footprint.x) * TILE_SIZE, float(b.stats.footprint.y) * TILE_SIZE) * 0.5
+		var inside := absf(pos.x - b.global_position.x) <= half.x and absf(pos.y - b.global_position.y) <= half.y
+		if (inside or dist < 28.0) and dist < best_dist:
+			best_dist = dist
+			best = b
+	return best
 
 func get_team_power_summary(team: int) -> Dictionary:
 	var bids: Array = []
