@@ -3,6 +3,11 @@
 # scripts/autoload/network_manager.gd
 extends Node
 
+const ManualSignalRef := preload("res://scripts/core/manual_signal.gd")
+const IceConfigRef := preload("res://scripts/core/ice_config.gd")
+const DedicatedArgsRef := preload("res://scripts/core/dedicated_args.gd")
+const LobbyStagingRef := preload("res://scripts/core/lobby_staging.gd")
+
 # Secure P2P session manager: lobby handshake, host-authoritative command
 # validation, rate limiting, replay protection, disconnect grace, host
 # migration and an optional WebRTC match transport (ENet-signaled).
@@ -120,24 +125,7 @@ static func _combined_cmdline_args() -> Array:
 ## Parse `--dedicated [--port N] [--players N]` (both `--flag value` and
 ## `--flag=value` forms). Pure: safe to call from tests with fake args.
 static func parse_dedicated_args(args: Array) -> Dictionary:
-	var result := {"enabled": false, "port": DEFAULT_PORT, "players": 0}
-	var i := 0
-	while i < args.size():
-		var arg := str(args[i])
-		if arg == "--dedicated":
-			result["enabled"] = true
-		elif arg.begins_with("--port="):
-			result["port"] = clampi(int(arg.substr(7)), 1, 65535)
-		elif arg == "--port" and i + 1 < args.size():
-			i += 1
-			result["port"] = clampi(int(str(args[i])), 1, 65535)
-		elif arg.begins_with("--players="):
-			result["players"] = clampi(int(arg.substr(10)), 0, NetSecurity.MAX_PLAYERS)
-		elif arg == "--players" and i + 1 < args.size():
-			i += 1
-			result["players"] = clampi(int(str(args[i])), 0, NetSecurity.MAX_PLAYERS)
-		i += 1
-	return result
+	return DedicatedArgsRef.parse(args)
 
 func is_dedicated_server() -> bool:
 	return is_instance_valid(GameManager) and bool(GameManager.is_dedicated_server)
@@ -920,29 +908,7 @@ func _on_match_starting() -> void:
 
 ## Copy host-pinned match settings into GameManager (single source of truth).
 func _stage_match_settings() -> void:
-	var coop := lobby.is_coop()
-	var ai_teams: Array = [1] if coop else []
-	var team_factions: Dictionary = {}
-	var team_difficulties: Dictionary = {}
-	if coop:
-		team_factions = {
-			0: int(lobby.setting("human_faction", 0)),
-			1: int(lobby.setting("ai_faction", 1)),
-		}
-		team_difficulties = {1: int(lobby.setting("ai_difficulty", 1))}
-	GameManager.stage_net_match(
-		int(lobby.setting("map_type", 2)),
-		int(lobby.setting("seed", 1337)),
-		bool(lobby.setting("fog_of_war", true)),
-		str(lobby.setting("transport", "enet")),
-		_net_teams(),
-		local_team(),
-		_net_alliances(),
-		coop,
-		ai_teams,
-		team_factions,
-		team_difficulties,
-	)
+	LobbyStagingRef.stage_match_settings(lobby, local_team(), _my_id() if is_dedicated_server() else -1)
 
 func _stage_from_lobby() -> void:
 	_stage_match_settings()
@@ -992,28 +958,10 @@ func _enter_match() -> void:
 ## Host-pinned alliance graph forwarded to the match. FFA remains empty;
 ## paired sides group teams 0+2 and 1+3 when four teams are in play.
 func _net_alliances() -> Dictionary:
-	if lobby.is_coop():
-		return {}  # human side vs one AI; no in-match diplomacy
-	if clampi(int(lobby.setting("alliance_mode", 0)), 0, 1) == 0:
-		return {}
-	if clampi(int(lobby.setting("num_teams", 2)), 2, 4) <= 2:
-		return {}
-	return {0: [0, 2], 1: [1, 3]}
+	return LobbyStagingRef.net_alliances(lobby)
 
 func _net_teams() -> Array:
-	var teams: Array = []
-	if lobby.is_coop():
-		# The AI seat has no lobby player but must exist for victory scoring.
-		return [0, 1]
-	for pid in lobby.connected_ids():
-		# A dedicated server holds a lobby seat but no match team.
-		if is_dedicated_server() and int(pid) == _my_id():
-			continue
-		var t := lobby.team_of(pid)
-		if not teams.has(t):
-			teams.append(t)
-	teams.sort()
-	return teams
+	return LobbyStagingRef.net_teams(lobby, _my_id() if is_dedicated_server() else -1)
 
 # =====================================================================
 # WebRTC transport (signaling relayed over the ENet lobby channel)
@@ -1027,9 +975,8 @@ func _is_manual_rtc() -> bool:
 	return str(lobby.setting("transport", "enet")) == "webrtc_manual"
 
 func _manual_queue(to_id: int, kind: String, payload: Dictionary) -> void:
-	_manual_outbox.append(JSON.stringify({
-		"v": 1, "from": _manual_guest_id if _manual_pure_guest else _my_id(), "to": to_id, "kind": kind, "payload": payload,
-	}))
+	_manual_outbox.append(ManualSignalRef.encode(
+		_manual_guest_id if _manual_pure_guest else _my_id(), to_id, kind, payload))
 	manual_signal_available.emit()
 
 ## Drain queued manual-signaling lines for the user to copy out.
@@ -1052,14 +999,8 @@ func manual_signal_apply(text: String) -> bool:
 		var line := raw_line.strip_edges()
 		if line.is_empty():
 			continue
-		var json := JSON.new()
-		if json.parse(line) != OK:
-			continue
-		var parsed = json.data
-		if not (parsed is Dictionary):
-			continue
-		var d: Dictionary = parsed
-		if int(d.get("v", 0)) != 1:
+		var d: Dictionary = ManualSignalRef.decode(line)
+		if d.is_empty():
 			continue
 		var kind_early := str(d.get("kind", ""))
 		var expected_to: int = _manual_guest_id if _manual_pure_guest else _my_id()
@@ -1176,32 +1117,18 @@ func _begin_webrtc_client() -> void:
 		_webrtc_give_up()
 
 func webrtc_ice_config() -> Dictionary:
-	var stun := String(lobby.setting("stun_url", ""))
-	if stun.is_empty() and is_instance_valid(SettingsManager):
-		stun = String(SettingsManager.webrtc_stun_url())
-	var turn := String(lobby.setting("turn_url", ""))
-	if turn.is_empty() and is_instance_valid(SettingsManager):
-		turn = String(SettingsManager.webrtc_turn_url())
-	var urls: Array[String] = []
-	if NetSecurity.is_valid_ice_url(stun):
-		urls.append(stun)
-	if NetSecurity.is_valid_ice_url(turn):
-		urls.append(turn)
-	if urls.is_empty():
-		return {}
-	return {"iceServers": [{"urls": urls}]}
+	var settings = SettingsManager if is_instance_valid(SettingsManager) else null
+	return IceConfigRef.build_config(
+		String(lobby.setting("stun_url", "")), String(lobby.setting("turn_url", "")), settings)
 
 func webrtc_diagnostics() -> Dictionary:
-	var stun := String(lobby.setting("stun_url", ""))
-	if stun.is_empty() and is_instance_valid(SettingsManager):
-		stun = String(SettingsManager.webrtc_stun_url())
-	var turn := String(lobby.setting("turn_url", ""))
-	if turn.is_empty() and is_instance_valid(SettingsManager):
-		turn = String(SettingsManager.webrtc_turn_url())
+	var settings = SettingsManager if is_instance_valid(SettingsManager) else null
+	var resolved: Dictionary = IceConfigRef.resolve_display(
+		String(lobby.setting("stun_url", "")), String(lobby.setting("turn_url", "")), settings)
 	return {
 		"transport": String(lobby.setting("transport", "enet")),
-		"stun_url": stun,
-		"turn_url": turn,
+		"stun_url": String(resolved.get("stun_url", "")),
+		"turn_url": String(resolved.get("turn_url", "")),
 		"signaling": "Manual SDP copy/paste (2 players)" if _is_manual_rtc() else "ENet lobby relay (auto-fallback to ENet on ICE failure)",
 		"promoted": _rtc_promoted,
 		"failed": _rtc_failed,
@@ -1248,22 +1175,13 @@ func _handle_rtc_signal(from_id: int, kind: String, payload: Dictionary) -> void
 	if _rtc == null or not _rtc_conns.has(from_id):
 		return
 	var conn: WebRTCPeerConnection = _rtc_conns[from_id]
+	if not ManualSignalRef.payload_ok(kind, payload):
+		return
 	match kind:
 		"desc":
-			var stype := str(payload.get("type", ""))
-			if stype != "offer" and stype != "answer":
-				return
-			var sdp := str(payload.get("sdp", ""))
-			if sdp.length() > 65536:
-				return
-			conn.set_remote_description(stype, sdp)
+			conn.set_remote_description(str(payload.get("type", "")), str(payload.get("sdp", "")))
 		"ice":
-			var media := str(payload.get("media", ""))
-			var idx := int(payload.get("index", -1))
-			var cand := str(payload.get("name", ""))
-			if media.length() > 32 or cand.length() > 4096 or idx < 0:
-				return
-			conn.add_ice_candidate(media, idx, cand)
+			conn.add_ice_candidate(str(payload.get("media", "")), int(payload.get("index", -1)), str(payload.get("name", "")))
 
 func _rtc_poll(now: float) -> void:
 	if _rtc == null:

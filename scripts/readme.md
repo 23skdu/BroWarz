@@ -21,6 +21,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `command.gd` — Serialized lockstep command data (type, tick, player, unit IDs, target, build type) with equality support.
 - `cover.gd` — Terrain/unit-class attack and defense modifiers plus drifting cloud spawning, stepping, and containment checks.
 - `damage.gd` — Damage-type/armor multiplier matrix and helpers for computed, role-adjusted, and effective damage.
+- `dedicated_args.gd` — Pure `--dedicated/--port/--players` CLI parsing for the headless server.
 - `economy.gd` — Resource keys and wallet helpers for affordability, spending, grants, income accrual, and population caps.
 - `emp.gd` — Armor-adjusted EMP disable duration and active-timer state.
 - `faction.gd` — Corporation identities, colors, colorblind/mirror variants, modifiers, and effective unit stats.
@@ -29,7 +30,10 @@ This directory contains every runtime, tool, and verification script in the proj
 - `fortification.gd` — Sapper-built structure IDs and pure movement-block/anti-air rules.
 - `game_state.gd` — Tick/resource/unit/building snapshots with checksum generation and restoration.
 - `hex_grid.gd` — World-to-axial hex conversion, neighbors, distance, and passability-aware hex paths.
+- `ice_config.gd` — Pure STUN/TURN URL resolution for WebRTC (lobby-pinned wins, SettingsManager defaults fill in).
 - `lobby_state.gd` — Host-authoritative, socket-free lobby membership, settings, ready/start gating, disconnect grace, host migration, and snapshots.
+- `lobby_staging.gd` — Pure lobby→match derivations (teams, alliances, GameManager staging call) extracted from NetworkManager.
+- `manual_signal.gd` — Manual WebRTC signaling line codec (encode/decode) and desc/ice payload caps.
 - `lockstep.gd` — Fixed-tick command buffering, input delay, peer readiness, and a deterministic multi-peer soak helper.
 - `map_data.gd` — Map resource storing tiles, terrain metadata, HQ spawns, deposits, movement rules, hex connectivity, and validation.
 - `map_serializer.gd` — Map conversion to/from dictionaries, JSON files, and `BWM1:` share codes with detailed validation.
