@@ -22,6 +22,7 @@ const SpawnServiceRef := preload("res://scripts/game/spawn_service.gd")
 const MatchLoaderRef := preload("res://scripts/game/match_loader.gd")
 const CommandServiceRef := preload("res://scripts/game/command_service.gd")
 const GameLoopRef := preload("res://scripts/game/game_loop.gd")
+const StrategicServiceRef := preload("res://scripts/game/strategic_service.gd")
 const EconomyServiceRef := preload("res://scripts/game/economy_service.gd")
 const MIN_SPAWN_SEPARATION: int = SpawnServiceRef.MIN_SPAWN_SEPARATION
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
@@ -1580,109 +1581,22 @@ func _player_upgrade_tech() -> void:
 	submit_player_command({"type": "tech", "id": str(avail[0])})
 
 func _team_laser_cooldown(team: int) -> float:
-	if laser_cooldowns.has(team):
-		return float(laser_cooldowns[team])
-	return laser_cooldown if team == maxi(0, GameManager.local_team) else 0.0
+	return StrategicServiceRef.team_laser_cooldown(self, team)
 
 func _team_nuke_cooldown(team: int) -> float:
-	if nuke_cooldowns.has(team):
-		return float(nuke_cooldowns[team])
-	return nuke_cooldown if team == maxi(0, GameManager.local_team) else 0.0
+	return StrategicServiceRef.team_nuke_cooldown(self, team)
 
 func _player_fire_orbital_laser(world_target: Vector2 = Vector2.INF, team: int = -1) -> bool:
-	var actor := team if team >= 0 else GameManager.local_team
-	if _team_laser_cooldown(actor) > 0.0:
-		return false
-	var wallet := ResourceManager.get_wallet(actor)
-	var uplifted := team_has_tech(actor, "strategic_uplinks")
-	var uplink_mult := 0.75 if uplifted else 1.0
-	if not Economy.spend(wallet, {
-		Economy.Res.GEOTHERMAL: int(round(100.0 * uplink_mult)),
-		Economy.Res.OIL: int(round(60.0 * uplink_mult)),
-	}):
-		return false
-	var mods := Faction.modifiers(GameManager.faction_for_team(actor))
-	var cd := 25.0 * float(mods.get("orbital_cooldown", 1.0)) * uplink_mult
-	laser_cooldowns[actor] = cd
-	if actor == maxi(0, GameManager.local_team):
-		laser_cooldown = cd
-	var target_pos := world_target
-	if target_pos == Vector2.INF:
-		target_pos = Vector2(1060, 860)
-		var enemy := _find_priority_target_for_team(actor)
-		if enemy != null:
-			target_pos = enemy.global_position
-	var dmg := Strategic.orbital_laser_damage(180.0, float(wallet.get(Economy.Res.GEOTHERMAL, 0)))
-	if uplifted:
-		dmg *= 1.2
-	_apply_aoe_damage(target_pos, 95.0, dmg, actor)
-	active_vfx.append({"type": "laser", "pos": target_pos, "radius": 95.0, "color": Color(0.2, 0.95, 1.0, 0.75), "timer": 1.2, "duration": 1.2})
-	AudioManager.play_bark("orbital_laser", GameManager.faction_for_team(actor))
-	return true
+	return StrategicServiceRef.player_fire_orbital_laser(self, world_target, team)
 
 func _player_fire_nuke(world_target: Vector2 = Vector2.INF, team: int = -1) -> bool:
-	var actor := team if team >= 0 else GameManager.local_team
-	if _team_nuke_cooldown(actor) > 0.0:
-		return false
-	var wallet := ResourceManager.get_wallet(actor)
-	var uplink_mult := 0.75 if team_has_tech(actor, "strategic_uplinks") else 1.0
-	if not Economy.spend(wallet, {
-		Economy.Res.GEOTHERMAL: int(round(200.0 * uplink_mult)),
-		Economy.Res.IRON: int(round(300.0 * uplink_mult)),
-		Economy.Res.OIL: int(round(180.0 * uplink_mult)),
-	}):
-		return false
-	var cd := 45.0 * uplink_mult
-	nuke_cooldowns[actor] = cd
-	if actor == maxi(0, GameManager.local_team):
-		nuke_cooldown = cd
-	var target_pos := world_target
-	if target_pos == Vector2.INF:
-		target_pos = Vector2(1100, 900)
-		var enemy_hq := _find_team_hq(1 if actor == 0 else 0)
-		if enemy_hq != null:
-			target_pos = enemy_hq.global_position
-	var warn_dur := Strategic.NUKE_WARNING_SECONDS
-	pending_nukes.append({
-		"team": actor,
-		"pos": target_pos,
-		"timer": warn_dur,
-		"duration": warn_dur,
-		"radius": 180.0,
-	})
-	AudioManager.play_bark("nuke_warning", GameManager.faction_for_team(actor))
-	if is_instance_valid(status_label):
-		status_label.text = "WARNING: Nuclear launch detected — impact in %.1fs! Scatter forces!" % warn_dur
-	queue_redraw()
-	return true
+	return StrategicServiceRef.player_fire_nuke(self, world_target, team)
 
 func _detonate_nuke(nk: Dictionary) -> void:
-	var actor := int(nk.get("team", 0))
-	var target_pos: Vector2 = nk.get("pos", Vector2.ZERO)
-	var blast_radius := float(nk.get("radius", 180.0))
-	_apply_aoe_damage(target_pos, blast_radius, 650.0, actor)
-	if Strategic.creates_fallout("nuke") and map_data != null:
-		var rad := Strategic.nuke_fallout_radius(4, 1.0)
-		var cx := clampi(int(target_pos.x / 16.0), 0, map_data.width - 1)
-		var cy := clampi(int(target_pos.y / 16.0), 0, map_data.height - 1)
-		for dy in range(-rad, rad + 1):
-			for dx in range(-rad, rad + 1):
-				map_data.set_terrain(cx + dx, cy + dy, MapData.Terrain.WASTELAND)
-		_update_terrain_image()
-	active_vfx.append({"type": "nuke", "pos": target_pos, "radius": blast_radius, "color": Color(1.0, 0.45, 0.1, 0.8), "timer": 2.0, "duration": 2.0})
-	spawn_explosion_vfx(target_pos, blast_radius * 0.45)
-	AudioManager.play_sfx("unit_explode")
+	StrategicServiceRef.detonate_nuke(self, nk)
 
 func _apply_aoe_damage(center: Vector2, radius: float, dmg: float, attacker_team: int) -> void:
-	for u in get_tree().get_nodes_in_group("units"):
-		if is_instance_valid(u) and not u.is_exploding and not GameManager.is_allied(attacker_team, int(u.team)) and u.global_position.distance_to(center) <= radius:
-			u.take_damage(dmg)
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and not GameManager.is_allied(attacker_team, int(b.team)) and b.global_position.distance_to(center) <= radius:
-			b.take_damage(dmg)
-	for cr in wildlife_herd:
-		if bool(cr.get("alive", true)) and Vector2(cr["pos"]).distance_to(center) <= radius:
-			WildlifeRef.apply_damage(cr, dmg, center)
+	StrategicServiceRef.apply_aoe_damage(self, center, radius, dmg, attacker_team)
 
 func _find_priority_target_for_team(attacker_team: int) -> Node2D:
 	var candidates: Array = []
