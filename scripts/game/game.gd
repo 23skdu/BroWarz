@@ -2523,140 +2523,19 @@ func _run_ai_turn_for_team(ai_team: int) -> void:
 	var primary_target_pos := known_enemy_pos if known_enemy_pos != Vector2.INF else rally_inf
 	var force_order := tactical == "defend"
 
-	# 9a. Naval task force & corvette sonar buoys.
-	if not healthy_naval.is_empty():
-		var naval_center := AiTurnRef.group_centroid(healthy_naval, ai_base_pos)
-		var naval_goal := rally_naval
-		var naval_am := true
-		if tactical == "defend" and closest_intruder != null:
-			naval_goal = closest_intruder.global_position
-		elif tactical in ["attack", "harass"]:
-			var best_naval := AI.choose_best_target({
-				"id": "corvette", "role": "naval",
-				"damage_type": Damage.DamageType.EXPLOSIVE, "range_px": 320.0, "pos": naval_center,
-			}, target_entries)
-			if not best_naval.is_empty():
-				naval_goal = Vector2(best_naval["pos"])
-			elif known_enemy_pos != Vector2.INF:
-				naval_goal = known_enemy_pos
-		else:
-			naval_am = false
-		var naval_ids := AiTurnRef.collect_ready_ids(self, healthy_naval, state, difficulty, force_order)
-		AiTurnRef.issue_ai_move(self, ai_team, naval_ids, naval_goal, naval_am)
-		if difficulty >= AI.Difficulty.NORMAL:
-			for ship in healthy_naval:
-				if ship.stats != null and UnitRegistry.can_deploy_sonar_buoy(String(ship.stats.id)):
-					var buoy_pos := AI.should_deploy_sonar(
-						ship.global_position, enemy_hint_pos, sonar_buoys, ai_team, enemy_comp
-					)
-					if buoy_pos != Vector2.INF:
-						_issue_ai_command(ai_team, {
-							"type": "sonar_buoy", "unit_ids": [int(ship.net_id)],
-							"target_x": clampf(buoy_pos.x, 0.0, NetSecurity.MAX_COORD),
-							"target_y": clampf(buoy_pos.y, 0.0, NetSecurity.MAX_COORD),
-						})
-						break
-
-	# 9b. Anti-air detachment prioritizes enemy air wings, otherwise escorts vanguard.
-	if not healthy_aa.is_empty():
-		var aa_center := AiTurnRef.group_centroid(healthy_aa, ai_base_pos)
-		var aa_goal := rally_veh
-		var aa_am := true
-		var best_aa := AI.choose_best_target({
-			"id": "aa_vehicle", "role": "anti_air",
-			"damage_type": Damage.DamageType.KINETIC, "range_px": 300.0, "pos": aa_center,
-		}, target_entries)
-		if not best_aa.is_empty() and (int(best_aa.get("unit_class", 0)) == 3 or tactical in ["defend", "attack", "harass"]):
-			aa_goal = Vector2(best_aa["pos"])
-		elif tactical == "defend" and closest_intruder != null:
-			aa_goal = closest_intruder.global_position
-		elif tactical == "attack":
-			aa_goal = primary_target_pos
-		else:
-			aa_am = false
-		var aa_ids := AiTurnRef.collect_ready_ids(self, healthy_aa, state, difficulty, force_order)
-		AiTurnRef.issue_ai_move(self, ai_team, aa_ids, aa_goal, aa_am)
-
-	# 9c. Long-range standoff support (artillery, siege mechs, snipers) keeps range & kites.
-	if not healthy_standoff.is_empty():
-		var st_center := AiTurnRef.group_centroid(healthy_standoff, ai_base_pos)
-		var st_goal := rally_inf
-		var st_am := true
-		var best_st := AI.choose_best_target({
-			"id": "artillery", "role": "standoff",
-			"damage_type": Damage.DamageType.EXPLOSIVE, "range_px": 400.0, "pos": st_center,
-		}, target_entries)
-		if tactical == "defend" and closest_intruder != null:
-			st_goal = AI.standoff_position(st_center, closest_intruder.global_position, 360.0, world_size)
-		elif tactical in ["attack", "harass"] and not best_st.is_empty():
-			var st_target_pos := Vector2(best_st["pos"])
-			var avg_rng := 380.0
-			if difficulty >= AI.Difficulty.NORMAL:
-				st_goal = AI.standoff_position(st_center, st_target_pos, avg_rng, world_size)
-				# Kite backward without stopping to fire if enemies closed inside half range.
-				st_am = st_center.distance_to(st_target_pos) >= avg_rng * 0.55
-			else:
-				st_goal = st_target_pos
-		elif tactical == "attack":
-			st_goal = primary_target_pos
-		else:
-			st_am = false
-		var st_ids := AiTurnRef.collect_ready_ids(self, healthy_standoff, state, difficulty, force_order)
-		AiTurnRef.issue_ai_move(self, ai_team, st_ids, st_goal, st_am)
-
-	# 9d. Fast raiders / stealth infiltrators / strike bombers execute flanking economy raids.
-	if not healthy_raiders.is_empty():
-		var r_center := AiTurnRef.group_centroid(healthy_raiders, ai_base_pos)
-		var r_goal := rally_inf
-		var r_am := true
-		match tactical:
-			"defend":
-				r_goal = closest_intruder.global_position if closest_intruder != null else ai_base_pos
-			"attack", "harass":
-				var best_raid := AI.choose_best_target({
-					"id": "stealthbot", "role": "raider",
-					"damage_type": Damage.DamageType.ENERGY, "range_px": 220.0, "pos": r_center,
-				}, target_entries)
-				var raid_target := Vector2(best_raid["pos"]) if not best_raid.is_empty() else primary_target_pos
-				if difficulty >= AI.Difficulty.NORMAL and r_center.distance_to(raid_target) > 320.0:
-					var flank_side := 1 if (int(elapsed_time / 35.0) + ai_team) % 2 == 0 else -1
-					r_goal = AI.flank_waypoint(r_center, raid_target, world_size, flank_side, 240.0)
-				else:
-					r_goal = raid_target
-			_:
-				r_am = false
-		var r_ids := AiTurnRef.collect_ready_ids(self, healthy_raiders, state, difficulty, force_order)
-		AiTurnRef.issue_ai_move(self, ai_team, r_ids, r_goal, r_am)
-
-	# 9e. Main vanguard pushes prioritized primary target or holds cover-rich rally.
-	if not healthy_vanguard.is_empty():
-		var v_center := AiTurnRef.group_centroid(healthy_vanguard, ai_base_pos)
-		var v_goal := rally_inf
-		var v_am := true
-		match tactical:
-			"defend":
-				v_goal = closest_intruder.global_position if closest_intruder != null else ai_base_pos
-			"attack":
-				var best_v := AI.choose_best_target({
-					"id": "mbt", "role": "vanguard",
-					"damage_type": Damage.DamageType.EXPLOSIVE, "range_px": 220.0, "pos": v_center,
-				}, target_entries)
-				v_goal = Vector2(best_v["pos"]) if not best_v.is_empty() else primary_target_pos
-			"harass":
-				# During harass, if raiders exist let raiders probe while vanguard pressures forward;
-				# if no dedicated raiders exist, vanguard itself probes the contact point.
-				if healthy_raiders.is_empty():
-					v_goal = primary_target_pos
-				else:
-					v_goal = rally_inf.lerp(primary_target_pos, 0.45)
-			"regroup":
-				v_goal = rally_veh if own_comp.get("vehicle", 0) > own_comp.get("infantry", 0) else rally_inf
-				v_am = false
-			_:
-				v_goal = rally_veh if own_comp.get("vehicle", 0) > own_comp.get("infantry", 0) else rally_inf
-				v_am = false
-		var v_ids := AiTurnRef.collect_ready_ids(self, healthy_vanguard, state, difficulty, force_order)
-		AiTurnRef.issue_ai_move(self, ai_team, v_ids, v_goal, v_am)
+	var squad_ctx := {
+		"ai_team": ai_team, "difficulty": difficulty, "state": state,
+		"tactical": tactical, "healthy_naval": healthy_naval,
+		"healthy_aa": healthy_aa, "healthy_standoff": healthy_standoff,
+		"healthy_raiders": healthy_raiders, "healthy_vanguard": healthy_vanguard,
+		"target_entries": target_entries, "rally_inf": rally_inf,
+		"rally_veh": rally_veh, "rally_naval": rally_naval,
+		"primary_target_pos": primary_target_pos, "known_enemy_pos": known_enemy_pos,
+		"enemy_hint_pos": enemy_hint_pos, "closest_intruder": closest_intruder,
+		"force_order": force_order, "ai_base_pos": ai_base_pos,
+		"world_size": world_size, "enemy_comp": enemy_comp, "own_comp": own_comp,
+	}
+	AiTurnRef.run_squad_maneuvers(self, squad_ctx)
 
 	# 10. Late-game fog-compliant Orbital Laser / Nuclear strikes on high-value clusters.
 	AiTurnRef.run_strategic_weapons(self, ai_team, difficulty, enemy_units, enemy_buildings, state)
