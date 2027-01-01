@@ -88,6 +88,14 @@ var _rtc_failed: bool = false
 var _rtc_promoted: bool = false
 # Manual (copy/paste) WebRTC signaling outbox: one JSON object per line.
 var _manual_outbox: Array[String] = []
+## Pure manual bootstrap (no ENet lobby at all): host/guest meet only
+## through the pasted snapshot + SDP exchange, then promote locally.
+var _manual_pure_host: bool = false
+var _manual_pure_guest: bool = false
+## Peer id assigned to us by the host snapshot in pure manual mode
+## (_my_id() is meaningless without a multiplayer peer).
+var _manual_guest_id: int = 0
+var _pure_begin_at_ms: float = -1.0
 ## Dedicated-server mode: expected connected humans before auto-start
 ## (0 = wait for all-ready via the normal lobby flow).
 var _dedicated_expected: int = 0
@@ -210,6 +218,10 @@ func _teardown_peer() -> void:
 ## Tear down the session and reset all security state.
 func leave() -> void:
 	_dedicated_expected = 0
+	_manual_pure_host = false
+	_manual_pure_guest = false
+	_manual_guest_id = 0
+	_pure_begin_at_ms = -1.0
 	_tick_sync_pending = false
 	_begin_received_ms = -1.0
 	if is_instance_valid(GameManager):
@@ -543,6 +555,9 @@ func _process(_delta: float) -> void:
 			server_left.emit("reconnect handshake timeout")
 		else:
 			connection_failed.emit("handshake timeout")
+	if _pure_begin_at_ms > 0.0 and now >= _pure_begin_at_ms:
+		_pure_begin_at_ms = -1.0
+		_srv_begin_match.rpc()
 	if _rtc != null:
 		_rtc_poll(now)
 
@@ -829,6 +844,10 @@ func _srv_begin_match() -> void:
 		return
 	_begin_received_ms = _now()
 	_tick_sync_pending = true
+	if _manual_pure_guest:
+		if _rtc != null and not _rtc_promoted and _all_rtc_connected():
+			_promote_rtc()
+		_stage_from_lobby()
 	_enter_match()
 
 @rpc("authority", "call_remote", "reliable")
@@ -1009,7 +1028,7 @@ func _is_manual_rtc() -> bool:
 
 func _manual_queue(to_id: int, kind: String, payload: Dictionary) -> void:
 	_manual_outbox.append(JSON.stringify({
-		"v": 1, "from": _my_id(), "to": to_id, "kind": kind, "payload": payload,
+		"v": 1, "from": _manual_guest_id if _manual_pure_guest else _my_id(), "to": to_id, "kind": kind, "payload": payload,
 	}))
 	manual_signal_available.emit()
 
@@ -1042,22 +1061,95 @@ func manual_signal_apply(text: String) -> bool:
 		var d: Dictionary = parsed
 		if int(d.get("v", 0)) != 1:
 			continue
-		if int(d.get("to", -1)) != _my_id():
+		var kind_early := str(d.get("kind", ""))
+		var expected_to: int = _manual_guest_id if _manual_pure_guest else _my_id()
+		if kind_early == "snapshot" and not _manual_pure_guest:
+			expected_to = int(d.get("to", -1))
+		if int(d.get("to", -1)) != expected_to:
 			continue
 		var from_id := int(d.get("from", 0))
-		if from_id <= 0 or from_id == _my_id():
+		var self_id: int = _manual_guest_id if _manual_pure_guest else expected_to
+		if from_id <= 0 or from_id == self_id:
 			continue
 		var kind := str(d.get("kind", ""))
-		if kind not in ["desc", "ice"]:
+		if kind not in ["desc", "ice", "snapshot"]:
 			continue
 		var payload = d.get("payload", {})
 		if not (payload is Dictionary):
+			continue
+		if kind == "snapshot":
+			# Pure-manual bootstrap: adopt the host lobby snapshot and
+			# bring up our RTC client half (offer lines follow in-band).
+			if _manual_pure_guest or _rtc != null:
+				continue
+			var snap = payload.get("lobby", {})
+			if not (snap is Dictionary) or not lobby.apply_snapshot(snap):
+				continue
+			_manual_pure_guest = true
+			_manual_guest_id = int(d.get("to", 2))
+			_rtc = WebRTCMultiplayerPeer.new()
+			if _rtc.create_client(int(d.get("to", 2))) != OK:
+				_manual_pure_guest = false
+				_rtc = null
+				continue
+			_rtc_add_conn(1)
+			_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
+			applied = true
 			continue
 		if _rtc == null or not _rtc_conns.has(from_id):
 			continue
 		_handle_rtc_signal(from_id, kind, payload)
 		applied = true
 	return applied
+
+func is_manual_pure_host() -> bool:
+	return _manual_pure_host
+
+func is_manual_pure_guest() -> bool:
+	return _manual_pure_guest
+
+## Start a pure manual WebRTC host (no ENet listener): pre-seats the
+## single Guest, starts the lobby, queues the snapshot line, then the
+## RTC offer. The other player pastes the queued lines into their
+## manual panel; their reply lines come back the same way.
+func start_manual_host(pname: String = "Host") -> Error:
+	leave()
+	my_name = pname
+	lobby.add_player(1, pname, "manual")
+	lobby.add_player(2, "Guest", "manual")
+	lobby.update_settings(1, {"transport": "webrtc_manual", "num_teams": 2})
+	lobby.set_ready(1, true)
+	lobby.set_ready(2, true)
+	var seed_value: int = int(Crypto.new().generate_random_bytes(4).decode_u32(0))
+	var started: Dictionary = lobby.start(1, seed_value)
+	if not bool(started.get("ok", false)):
+		return ERR_INVALID_DATA
+	_manual_pure_host = true
+	_manual_queue(2, "snapshot", {"lobby": lobby.snapshot()})
+	_rtc = WebRTCMultiplayerPeer.new()
+	var err: Error = _rtc.create_server()
+	if err != OK:
+		_manual_pure_host = false
+		_rtc = null
+		return err
+	_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
+	_rtc_add_conn(2)
+	state = State.HOSTING
+	print("[BroWarz] Manual WebRTC host up: copy the signal lines from the lobby panel to your guest.")
+	return OK
+
+## Pure-mode match finish on the host: stage, then send begin-match
+## over the promoted RTC peer shortly after promotion (the guest
+## needs frames to promote its own end before RPCs can land).
+func _finish_start_pure() -> bool:
+	if not _manual_pure_host or int(lobby.phase) != int(LobbyState.Phase.STARTING):
+		return false
+	lobby.mark_in_match()
+	state = State.MATCH
+	_stage_match_settings()
+	_pure_begin_at_ms = _now() + 500.0
+	_enter_match()
+	return true
 
 func _begin_webrtc_host() -> void:
 	_rtc = WebRTCMultiplayerPeer.new()
@@ -1183,6 +1275,11 @@ func _rtc_poll(now: float) -> void:
 		if st == WebRTCPeerConnection.STATE_FAILED:
 			_webrtc_give_up()
 			return
+	if (_manual_pure_host or _manual_pure_guest) and not _rtc_promoted and _all_rtc_connected():
+		_promote_rtc()
+		if _manual_pure_host:
+			_finish_start_pure()
+		return
 	if not _rtc_ready_reported and _all_rtc_connected():
 		_rtc_ready_reported = true
 		if _i_am_server():
@@ -1207,6 +1304,13 @@ func _webrtc_give_up() -> void:
 	if _rtc == null:
 		return
 	_discard_rtc()
+	if _manual_pure_host or _manual_pure_guest:
+		# Pure manual has no ENet fallback transport to degrade to.
+		_manual_pure_host = false
+		_manual_pure_guest = false
+		_pure_begin_at_ms = -1.0
+		print("[BroWarz] Manual WebRTC timed out/failed; exchange fresh signal lines to retry.")
+		return
 	if _i_am_server():
 		_srv_rtc_abort.rpc()
 		if lobby.phase == LobbyState.Phase.STARTING:

@@ -140,6 +140,10 @@ func _refresh() -> void:
 		ice_box.visible = (transport in ["webrtc", "webrtc_manual"])
 		if is_instance_valid(manual_box):
 			manual_box.visible = (transport == "webrtc_manual")
+			if manual_box.visible and is_instance_valid(manual_out):
+				var pending_lines := NetworkManager.manual_signal_take()
+				if not pending_lines.is_empty():
+					manual_out.append_text(pending_lines + "\n")
 		var diag: Dictionary = NetworkManager.webrtc_diagnostics()
 		if is_instance_valid(stun_edit) and not stun_edit.has_focus():
 			stun_edit.text = String(diag.get("stun_url", ""))
@@ -297,12 +301,26 @@ func _build_ice_panel() -> void:
 	manual_apply_btn.text = "Apply Pasted Signal"
 	manual_apply_btn.pressed.connect(_on_apply_manual_signal)
 	manual_box.add_child(manual_apply_btn)
+	var manual_create_btn := Button.new()
+	manual_create_btn.name = "CreateManualOfferButton"
+	manual_create_btn.text = "Create Pure Manual Offer (host, no ENet listener)"
+	manual_create_btn.pressed.connect(_on_create_manual_offer)
+	manual_box.add_child(manual_create_btn)
+	manual_create_btn.visible = not NetworkManager.is_manual_pure_host() and not NetworkManager.is_manual_pure_guest()
 
 func _on_manual_signal_available() -> void:
 	if is_instance_valid(manual_out):
 		var pending := NetworkManager.manual_signal_take()
 		if not pending.is_empty():
 			manual_out.append_text(pending + "\n")
+
+func _on_create_manual_offer() -> void:
+	var err: Error = NetworkManager.start_manual_host(NetworkManager.my_name)
+	if err != OK:
+		status.text = "Could not start manual WebRTC host (error %d)" % err
+		return
+	status.text = "Manual offer ready — copy YOUR signal lines to the guest."
+	_refresh()
 
 func _on_apply_manual_signal() -> void:
 	if not is_instance_valid(manual_in):

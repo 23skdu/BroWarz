@@ -73,6 +73,12 @@ func _ready():
 		map_btn.pressed.connect(_on_cycle_map)
 	soundtrack_btn = _ensure_menu_button("SoundtrackButton", "Soundtrack: %s" % AudioManager.soundtrack_label(), options_column)
 	soundtrack_btn.pressed.connect(_on_cycle_soundtrack)
+	var host_manual_btn := _ensure_menu_button("HostManualButton", "Host WebRTC (no server)", play_column)
+	play_column.move_child(host_manual_btn, host_btn.get_index() + 1)
+	host_manual_btn.pressed.connect(_on_host_manual)
+	var join_manual_btn := _ensure_menu_button("JoinManualButton", "Join WebRTC (paste offer)", play_column)
+	play_column.move_child(join_manual_btn, host_manual_btn.get_index() + 1)
+	join_manual_btn.pressed.connect(_on_join_manual)
 	host_btn.pressed.connect(_on_host)
 	join_btn.pressed.connect(_on_join)
 	if is_instance_valid(editor_btn):
@@ -295,6 +301,23 @@ func _on_host():
 		SceneManager.goto_scene("res://scenes/lobby.tscn")
 	else:
 		status.text = "Host failed (is port %d already in use?)" % NetworkManager.DEFAULT_PORT
+
+## Pure manual WebRTC host: no listening port needed. The lobby scene's
+## manual panel carries the copy/paste offer exchange with the guest.
+func _on_host_manual() -> void:
+	var err: Error = NetworkManager.start_manual_host(_player_name())
+	if err != OK:
+		status.text = "Manual host failed (error %d)" % err
+		return
+	status.text = "Manual WebRTC host up — copy YOUR signal lines (lobby) to the guest."
+	SceneManager.goto_scene("res://scenes/lobby.tscn")
+
+## Pure manual guest: open the lobby scene and paste the host's signal
+## lines (snapshot + offer) into the manual panel to bootstrap.
+func _on_join_manual() -> void:
+	NetworkManager.leave()
+	status.text = "Paste the host's signal lines into Manual Signal In, then Apply."
+	SceneManager.goto_scene("res://scenes/lobby.tscn")
 
 func _on_join():
 	var address: String = ip_edit.text.strip_edges()

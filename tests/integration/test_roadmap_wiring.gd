@@ -1587,6 +1587,45 @@ func test_multiplayer_pause_is_local_only_and_tick_offset_aligns():
 	add_child_autofree(research)
 	assert_eq(research.process_mode, Node.PROCESS_MODE_ALWAYS)
 
+func test_pure_manual_webrtc_host_and_guest_bootstrap():
+	# Host side: pure manual host queues a snapshot line first.
+	NetworkManager.leave()
+	assert_eq(NetworkManager.start_manual_host("Host"), OK)
+	assert_true(NetworkManager.is_manual_pure_host())
+	var host_lines: String = NetworkManager.manual_signal_take()
+	assert_true(host_lines.contains("\"kind\":\"snapshot\"") or host_lines.contains("\"kind\": \"snapshot\""))
+	var donor_snapshot: Dictionary = NetworkManager.lobby.snapshot()
+	NetworkManager.leave()
+	assert_false(NetworkManager.is_manual_pure_host())
+	# Guest side: applying the snapshot line bootstraps the RTC client.
+	var guest_line: String = JSON.stringify({
+		"v": 1, "from": 1, "to": 2, "kind": "snapshot",
+		"payload": {"lobby": donor_snapshot},
+	})
+	assert_true(NetworkManager.manual_signal_apply(guest_line))
+	assert_true(NetworkManager.is_manual_pure_guest())
+	assert_true(NetworkManager.lobby.has_player(2))
+	assert_not_null(NetworkManager._rtc)
+	# Second snapshot line is ignored once bootstrapped.
+	assert_false(NetworkManager.manual_signal_apply(guest_line))
+	NetworkManager.leave()
+	# Headless Godot has no WebRTC extension: creating connections logs
+	# stub errors (8 during this test on the CI binary; 0 with a real
+	# WebRTC extension). Declare them expected where applicable.
+	assert_engine_error_count(8 if DisplayServer.get_name() == "headless" else 0, "headless WebRTC stub errors")
+	# Menu + lobby entry points exist and are wired.
+	var menu = MAIN_MENU_SCENE.instantiate()
+	add_child_autofree(menu)
+	var host_manual_btn: Button = menu.get_node_or_null("MenuPanel/Margin/VBox/Columns/PlayColumn/HostManualButton")
+	assert_not_null(host_manual_btn)
+	assert_true(host_manual_btn.is_connected("pressed", Callable(menu, "_on_host_manual")))
+	var join_manual_btn: Button = menu.get_node_or_null("MenuPanel/Margin/VBox/Columns/PlayColumn/JoinManualButton")
+	assert_not_null(join_manual_btn)
+	assert_true(join_manual_btn.is_connected("pressed", Callable(menu, "_on_join_manual")))
+	var lobby_ui = LOBBY_SCENE.instantiate()
+	add_child_autofree(lobby_ui)
+	assert_not_null(lobby_ui.get_node_or_null("VBox/SettingsBox/IceConfigBox/ManualSignalBox/CreateManualOfferButton"))
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_deletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

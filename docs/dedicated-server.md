@@ -1,5 +1,11 @@
 # BroWarz Dedicated Server
 
+> Preferring no listening port at all? **Host WebRTC (no server)** on
+> the main menu starts a pure manual-signaling host: the lobby manual
+> panel queues a snapshot line plus WebRTC offer lines to copy to the
+> guest, whose **Join WebRTC (paste offer)** flow bootstraps from the
+> pasted snapshot. No ENet listener is opened in this mode.
+
 Run the game headless as an authoritative relay host that holds no
 player seat:
 
