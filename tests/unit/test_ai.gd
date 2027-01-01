@@ -229,3 +229,9 @@ func test_force_ratio_and_geometric_tactical_helpers():
 	assert_ne(buoy_pos, Vector2.INF)
 	var covered := AI.should_deploy_sonar(Vector2(400, 400), Vector2(800, 400), [{"owner_team": 1, "pos": buoy_pos}], 1, {"submerged": 1})
 	assert_eq(covered, Vector2.INF)
+
+func test_ai_production_module_delegates():
+	var w = {Economy.Res.OIL: 200, Economy.Res.IRON: 350, Economy.Res.GEOTHERMAL: 150, Economy.Res.FOOD: 100}
+	assert_eq(AiProduction.choose_production_unit(w, {"air": 3}, 1), "aa_vehicle")
+	assert_eq(AiProduction.select_next_building({}, 5, 20), "barracks")
+	assert_eq(AiProduction.choose_tech_node(["railgun_cal"], -1, {"vehicle": 9}), "railgun_cal")
