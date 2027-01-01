@@ -1346,6 +1346,27 @@ func test_unit_separation_pushes_crowded_units_apart():
 	game._rebuild_spatial_grid()
 	assert_almost_eq(a._separation_vector().length(), 0.0, 0.001)
 
+func test_team_fog_cached_once_per_ai_turn():
+	var game := _new_game()
+	var tf1: FogOfWar = game._refresh_team_fog_cached(1)
+	assert_not_null(tf1)
+	var explored_before: int = 0
+	for v in tf1.explored:
+		explored_before += int(v)
+	# Move a team-1 scout far away: within the same turn serial the cached
+	# fog must NOT recompute (same instance, same explored set).
+	var scout: Node2D = game._spawn_unit_by_id("scout_drone", Vector2(300, 300), 1)
+	var tf2: FogOfWar = game._refresh_team_fog_cached(1)
+	assert_eq(tf2, tf1)
+	var explored_mid: int = 0
+	for v in tf2.explored:
+		explored_mid += int(v)
+	assert_eq(explored_mid, explored_before)
+	# Next turn serial forces a refresh that sees the scout's new area.
+	game._ai_turn_serial += 1
+	var tf3: FogOfWar = game._refresh_team_fog_cached(1)
+	assert_true(tf3.is_visible(18, 18), "refreshed fog must include the scout's new tile")
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

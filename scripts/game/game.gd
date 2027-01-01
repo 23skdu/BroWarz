@@ -2881,8 +2881,12 @@ func _find_priority_target_for_team(attacker_team: int) -> Node2D:
 	var picked_id := AI.choose_weakest_target(candidates)
 	return node_map.get(picked_id, null)
 
+var _ai_turn_serial: int = 0
+var _team_fog_serial: Dictionary = {}
+
 func _init_team_fogs() -> void:
 	team_fogs.clear()
+	_team_fog_serial.clear()
 	if map_data == null:
 		return
 	for value in GameManager.teams:
@@ -2891,6 +2895,16 @@ func _init_team_fogs() -> void:
 
 ## Each AI side gets its own knowledge fog. Spectator mode disables the human
 ## fog overlay, but AIs must still discover enemies through their own scouts.
+## Team fog refreshed at most once per AI turn serial; all visibility
+## queries inside one turn share the same grid (positions are frozen
+## for decision-making within a turn anyway).
+func _refresh_team_fog_cached(team: int) -> FogOfWar:
+	if int(_team_fog_serial.get(team, -999999)) == _ai_turn_serial and team_fogs.get(team, null) != null:
+		return team_fogs[team]
+	var tf := _refresh_team_fog(team)
+	_team_fog_serial[team] = _ai_turn_serial
+	return tf
+
 func _refresh_team_fog(team: int) -> FogOfWar:
 	var tf: FogOfWar = team_fogs.get(team, null)
 	if tf == null and map_data != null:
@@ -2955,7 +2969,10 @@ func radar_support_range(observer_team: int, observer_pos: Vector2) -> float:
 			best = maxf(best, sweep_range)
 	return best
 
-func _node_visible_to_team(team: int, node: Node2D, tf: FogOfWar) -> bool:
+## `team_units` optionally pre-fetches the observer team's unit list so
+## cloaked/submerged candidate checks don't rescan it per candidate.
+func _node_visible_to_team(team: int, node: Node2D, tf: FogOfWar, team_units: Array = []) -> bool:
+	var allies: Array = team_units if not team_units.is_empty() else _get_team_units(team)
 	var node_team := int(node.get("team"))
 	if node_team == team or GameManager.is_allied(team, node_team):
 		return true
@@ -2968,7 +2985,7 @@ func _node_visible_to_team(team: int, node: Node2D, tf: FogOfWar) -> bool:
 	if node.stats and node.stats.armor_class == Damage.ArmorClass.SUBMERGED:
 		if sonar_reveals(team, pos):
 			return true
-		for ally in _get_team_units(team):
+		for ally in allies:
 			if ally.stats == null:
 				continue
 			var has_sonar := Vision.is_sonar_unit(ally.stats.id)
@@ -2977,7 +2994,7 @@ func _node_visible_to_team(team: int, node: Node2D, tf: FogOfWar) -> bool:
 				return true
 		return false
 	if node.has_method("is_cloaked") and node.is_cloaked():
-		for ally in _get_team_units(team):
+		for ally in allies:
 			if ally.stats == null:
 				continue
 			var has_radar: bool = Vision.is_sonar_unit(ally.stats.id) or Vision.is_radar_unit(ally.stats.id)
@@ -3000,10 +3017,11 @@ func _node_visible_to_team(team: int, node: Node2D, tf: FogOfWar) -> bool:
 func _visible_enemy_units(team: int) -> Array:
 	var knowledge_fog: FogOfWar = fog
 	if GameManager.is_ai_team(team):
-		knowledge_fog = _refresh_team_fog(team)
+		knowledge_fog = _refresh_team_fog_cached(team)
+	var team_units := _get_team_units(team)
 	var out: Array = []
 	for u in _enemy_units(team):
-		if _node_visible_to_team(team, u, knowledge_fog):
+		if _node_visible_to_team(team, u, knowledge_fog, team_units):
 			out.append(u)
 	return out
 
@@ -3015,7 +3033,8 @@ func _find_nearest_visible_enemy(team: int, from_pos: Vector2, max_dist: float) 
 	var best_dist := max_dist
 	var knowledge_fog: FogOfWar = fog
 	if GameManager.is_ai_team(team):
-		knowledge_fog = _refresh_team_fog(team)
+		knowledge_fog = _refresh_team_fog_cached(team)
+	var team_units := _get_team_units(team)
 	var groups := ["units", "buildings"]
 	for group_name in groups:
 		for node in get_tree().get_nodes_in_group(group_name):
@@ -3023,7 +3042,7 @@ func _find_nearest_visible_enemy(team: int, from_pos: Vector2, max_dist: float) 
 				continue
 			if int(node.get("team")) == team or GameManager.is_allied(team, int(node.get("team"))):
 				continue
-			if not _node_visible_to_team(team, node, knowledge_fog):
+			if not _node_visible_to_team(team, node, knowledge_fog, team_units):
 				continue
 			var d := from_pos.distance_to(node.global_position)
 			if d < best_dist:
@@ -3721,14 +3740,15 @@ func _run_skirmish_ai_turn() -> void:
 func _visible_enemy_buildings(team: int) -> Array:
 	var knowledge_fog: FogOfWar = fog
 	if GameManager.is_ai_team(team):
-		knowledge_fog = _refresh_team_fog(team)
+		knowledge_fog = _refresh_team_fog_cached(team)
+	var team_units := _get_team_units(team)
 	var out: Array = []
 	for b in get_tree().get_nodes_in_group("buildings"):
 		if not is_instance_valid(b) or ("is_exploding" in b and b.is_exploding):
 			continue
 		if int(b.team) == team or GameManager.is_allied(team, int(b.team)):
 			continue
-		if _node_visible_to_team(team, b, knowledge_fog):
+		if _node_visible_to_team(team, b, knowledge_fog, team_units):
 			out.append(b)
 	return out
 
@@ -3991,6 +4011,9 @@ func _run_ai_strategic_weapons(
 				state["next_strategic_time"] = elapsed_time + 10.0
 
 func _run_ai_turn_for_team(ai_team: int) -> void:
+	# One fog computation per AI turn, shared by every visibility query
+	# below (previously each recomputed the team's whole LOS grid).
+	_ai_turn_serial += 1
 	var state := _ai_state(ai_team)
 	var difficulty := GameManager.difficulty_for_team(ai_team)
 	var spectator: bool = GameManager.is_spectator
