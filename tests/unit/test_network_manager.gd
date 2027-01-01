@@ -76,7 +76,7 @@ func test_handle_expired_peers_ai_takeover():
 	GameManager.teams = [0, 1, 2, 3]
 	GameManager.ai_enabled = false
 	GameManager.ai_teams = []
-	var taken: Array = NetworkManager.handle_expired_peers([
+	var taken: Array = LobbyLifecycle.handle_expired_peers(NetworkManager, NetworkManager.lobby, [
 		{"peer_id": 3, "team": 2, "team_empty": true},
 		{"peer_id": 2, "team": 1, "team_empty": false},
 		"garbage",
@@ -89,12 +89,12 @@ func test_webrtc_ice_config_sources():
 	NetworkManager.leave()
 	NetworkManager.lobby.add_player(1, "Host", "1.2.3.4")
 	# Default STUN from SettingsManager flows into the ICE config.
-	var cfg: Dictionary = NetworkManager.webrtc_ice_config()
+	var cfg: Dictionary = IceConfig.build_config(String(NetworkManager.lobby.setting("stun_url", "")), String(NetworkManager.lobby.setting("turn_url", "")), SettingsManager)
 	assert_true(cfg.has("iceServers"))
 	var urls: Array = (cfg["iceServers"] as Array)[0].get("urls", [])
 	assert_gt(urls.size(), 0)
 	# A lobby-pinned valid STUN wins over the default.
 	assert_true(NetworkManager.lobby.update_settings(1, {"stun_url": "stun:stun.example.org:3478"}))
-	var cfg2: Dictionary = NetworkManager.webrtc_ice_config()
+	var cfg2: Dictionary = IceConfig.build_config(String(NetworkManager.lobby.setting("stun_url", "")), String(NetworkManager.lobby.setting("turn_url", "")), SettingsManager)
 	var urls2: Array = (cfg2["iceServers"] as Array)[0].get("urls", [])
 	assert_true(urls2.has("stun:stun.example.org:3478"))

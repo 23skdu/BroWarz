@@ -5,6 +5,26 @@ extends RefCounted
 ## Disconnect-grace, sweep, host-migration and snapshot lifecycle
 ## operations extracted from LobbyState (statics over a LobbyState).
 
+## Process grace-expired peers (moved from NetworkManager): emits the
+## manager's peer_status/peer_ai_takeover signals via `nm` and hands
+## empty human teams to the AI. Returns teams taken over.
+static func handle_expired_peers(nm, lobby, expired_recs: Array) -> Array[int]:
+	var taken_over: Array[int] = []
+	for raw_rec in expired_recs:
+		if not (raw_rec is Dictionary):
+			continue
+		var rec := raw_rec as Dictionary
+		var pid := int(rec.get("peer_id", 0))
+		var tid := int(rec.get("team", -1))
+		nm.peer_status.emit(pid, "grace expired — removed")
+		if bool(rec.get("team_empty", false)) and tid >= 0:
+			var took_over: bool = bool(GameManager.enable_ai_takeover(tid))
+			if took_over:
+				taken_over.append(tid)
+				nm.peer_ai_takeover.emit(tid, pid)
+				nm.peer_status.emit(pid, "AI took over Team %d" % tid)
+	return taken_over
+
 static func mark_disconnected(state, peer_id: int, now_ms: float) -> void:
 	if not state.players.has(peer_id):
 		return

@@ -1,4 +1,4 @@
-# gdlint: disable = max-file-lines, max-public-methods
+# gdlint: disable = max-file-lines
 # Legacy god-object exemption (see gdlintrc).
 # scripts/autoload/network_manager.gd
 extends Node
@@ -113,7 +113,7 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
-	var dedicated: Dictionary = parse_dedicated_args(_combined_cmdline_args())
+	var dedicated: Dictionary = DedicatedArgsRef.parse(_combined_cmdline_args())
 	if bool(dedicated.get("enabled", false)):
 		call_deferred("start_dedicated_server", int(dedicated.get("port", DEFAULT_PORT)), int(dedicated.get("players", 0)))
 
@@ -125,11 +125,6 @@ static func _combined_cmdline_args() -> Array:
 
 ## Parse `--dedicated [--port N] [--players N]` (both `--flag value` and
 ## `--flag=value` forms). Pure: safe to call from tests with fake args.
-static func parse_dedicated_args(args: Array) -> Dictionary:
-	return DedicatedArgsRef.parse(args)
-
-func is_dedicated_server() -> bool:
-	return is_instance_valid(GameManager) and bool(GameManager.is_dedicated_server)
 
 ## Headless authority host: creates the lobby, marks itself ready, and
 ## (with expected_players > 0) auto-starts once that many humans are
@@ -259,7 +254,7 @@ func send_command(cmd: Dictionary) -> bool:
 	out["seq"] = _outbound_seq.advance(_my_id())
 	# Local input is authoritative too: derive the team from this peer's lobby
 	# seat rather than trusting a UI-supplied value (co-op seats all sit on 0).
-	out["team"] = local_team()
+	out["team"] = lobby.team_of(_my_id())
 	if is_host():
 		return _host_process(_my_id(), out)
 	_cli_cmd.rpc_id(1, out)
@@ -328,9 +323,6 @@ func attach_game(node: Node) -> void:
 
 func is_host() -> bool:
 	return state == State.HOSTING or (state == State.MATCH and lobby.host_id == _my_id() and _i_am_server())
-
-func local_team() -> int:
-	return lobby.team_of(_my_id())
 
 # =====================================================================
 # Testable validation pipeline (no socket access)
@@ -569,28 +561,12 @@ func _host_watchdog(now: float) -> void:
 		if now - _last_sweep_ms >= SWEEP_INTERVAL_MS:
 			_last_sweep_ms = now
 			var expired_recs := LobbyLifecycleRef.sweep_detailed(lobby, now)
-			handle_expired_peers(expired_recs)
+			LobbyLifecycleRef.handle_expired_peers(self, lobby, expired_recs)
 			if not expired_recs.is_empty() or lobby.changed.get_connections().size() > 0:
 				_schedule_sync()
 
 ## Process expired peers after disconnect grace ends; hands empty human teams
 ## over to the skirmish AI so the match continues cleanly without stalling.
-func handle_expired_peers(expired_recs: Array) -> Array[int]:
-	var taken_over: Array[int] = []
-	for raw_rec in expired_recs:
-		if not (raw_rec is Dictionary):
-			continue
-		var rec := raw_rec as Dictionary
-		var pid := int(rec.get("peer_id", 0))
-		var tid := int(rec.get("team", -1))
-		peer_status.emit(pid, "grace expired — removed")
-		if bool(rec.get("team_empty", false)) and tid >= 0:
-			var took_over: bool = bool(GameManager.enable_ai_takeover(tid))
-			if took_over:
-				taken_over.append(tid)
-				peer_ai_takeover.emit(tid, pid)
-				peer_status.emit(pid, "AI took over Team %d" % tid)
-	return taken_over
 
 func _attempt_reconnect() -> void:
 	if _now() > _reconnect_deadline_ms:
@@ -909,7 +885,7 @@ func _on_match_starting() -> void:
 
 ## Copy host-pinned match settings into GameManager (single source of truth).
 func _stage_match_settings() -> void:
-	LobbyStagingRef.stage_match_settings(lobby, local_team(), _my_id() if is_dedicated_server() else -1)
+	LobbyStagingRef.stage_match_settings(lobby, lobby.team_of(_my_id()), _my_id() if GameManager.is_dedicated_server else -1)
 
 func _stage_from_lobby() -> void:
 	_stage_match_settings()
@@ -962,7 +938,7 @@ func _net_alliances() -> Dictionary:
 	return LobbyStagingRef.net_alliances(lobby)
 
 func _net_teams() -> Array:
-	return LobbyStagingRef.net_teams(lobby, _my_id() if is_dedicated_server() else -1)
+	return LobbyStagingRef.net_teams(lobby, _my_id() if GameManager.is_dedicated_server else -1)
 
 # =====================================================================
 # WebRTC transport (signaling relayed over the ENet lobby channel)
@@ -1044,12 +1020,6 @@ func manual_signal_apply(text: String) -> bool:
 		applied = true
 	return applied
 
-func is_manual_pure_host() -> bool:
-	return _manual_pure_host
-
-func is_manual_pure_guest() -> bool:
-	return _manual_pure_guest
-
 ## Start a pure manual WebRTC host (no ENet listener): pre-seats the
 ## single Guest, starts the lobby, queues the snapshot line, then the
 ## RTC offer. The other player pastes the queued lines into their
@@ -1117,28 +1087,11 @@ func _begin_webrtc_client() -> void:
 	if _is_manual_rtc() and lobby.connected_ids().size() != 2:
 		_webrtc_give_up()
 
-func webrtc_ice_config() -> Dictionary:
-	var settings = SettingsManager if is_instance_valid(SettingsManager) else null
-	return IceConfigRef.build_config(
-		String(lobby.setting("stun_url", "")), String(lobby.setting("turn_url", "")), settings)
 
-func webrtc_diagnostics() -> Dictionary:
-	var settings = SettingsManager if is_instance_valid(SettingsManager) else null
-	var resolved: Dictionary = IceConfigRef.resolve_display(
-		String(lobby.setting("stun_url", "")), String(lobby.setting("turn_url", "")), settings)
-	return {
-		"transport": String(lobby.setting("transport", "enet")),
-		"stun_url": String(resolved.get("stun_url", "")),
-		"turn_url": String(resolved.get("turn_url", "")),
-		"signaling": "Manual SDP copy/paste (2 players)" if _is_manual_rtc() else "ENet lobby relay (auto-fallback to ENet on ICE failure)",
-		"promoted": _rtc_promoted,
-		"failed": _rtc_failed,
-		"peers": _rtc_conns.size(),
-	}
 
 func _rtc_add_conn(pid: int) -> void:
 	var conn := WebRTCPeerConnection.new()
-	var cfg := webrtc_ice_config()
+	var cfg: Dictionary = IceConfigRef.build_config(String(lobby.setting("stun_url", "")), String(lobby.setting("turn_url", "")), SettingsManager if is_instance_valid(SettingsManager) else null)
 	if not cfg.is_empty():
 		conn.initialize(cfg)
 	conn.session_description_created.connect(_on_rtc_sdp.bind(pid))

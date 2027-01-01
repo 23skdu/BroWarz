@@ -175,7 +175,7 @@ func test_chat_surrender_ai_takeover_webrtc_ui_replay_live_and_telemetry():
 	GameManager.teams = [0, 1]
 	GameManager.ai_enabled = false
 	GameManager.ai_teams = []
-	var taken: Array = NetworkManager.handle_expired_peers([ {"peer_id": 2, "team": 1, "team_empty": true}])
+	var taken: Array = LobbyLifecycle.handle_expired_peers(NetworkManager, NetworkManager.lobby, [ {"peer_id": 2, "team": 1, "team_empty": true}])
 	assert_eq(taken, [1])
 	assert_true(GameManager.is_ai_team(1))
 

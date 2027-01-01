@@ -27,6 +27,20 @@ static func build_config(lobby_stun: String, lobby_turn: String, settings) -> Di
 		return {}
 	return {"iceServers": [{"urls": urls}]}
 
+## Full diagnostics payload for the lobby ICE panel.
+static func diagnostics(lobby, settings, manual: bool, promoted: bool, failed: bool, peers: int) -> Dictionary:
+	var resolved: Dictionary = resolve_display(
+		String(lobby.setting("stun_url", "")), String(lobby.setting("turn_url", "")), settings)
+	return {
+		"transport": String(lobby.setting("transport", "enet")),
+		"stun_url": String(resolved.get("stun_url", "")),
+		"turn_url": String(resolved.get("turn_url", "")),
+		"signaling": "Manual SDP copy/paste (2 players)" if manual else "ENet lobby relay (auto-fallback to ENet on ICE failure)",
+		"promoted": promoted,
+		"failed": failed,
+		"peers": peers,
+	}
+
 static func resolve_display(lobby_stun: String, lobby_turn: String, settings) -> Dictionary:
 	var stun := lobby_stun
 	if stun.is_empty() and settings != null:

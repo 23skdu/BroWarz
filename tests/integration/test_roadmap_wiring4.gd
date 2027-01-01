@@ -332,12 +332,12 @@ func test_campaign_survive_and_eliminate_objectives():
 
 func test_dedicated_server_args_and_seatless_staging():
 	# Pure CLI parsing (both forms, clamps, defaults).
-	assert_false(bool(NetworkManager.parse_dedicated_args([]).get("enabled", true)))
-	var parsed: Dictionary = NetworkManager.parse_dedicated_args(["--dedicated", "--port=7778", "--players", "3"])
+	assert_false(bool(DedicatedArgs.parse([]).get("enabled", true)))
+	var parsed: Dictionary = DedicatedArgs.parse(["--dedicated", "--port=7778", "--players", "3"])
 	assert_true(bool(parsed["enabled"]))
 	assert_eq(int(parsed["port"]), 7778)
 	assert_eq(int(parsed["players"]), 3)
-	var clamped: Dictionary = NetworkManager.parse_dedicated_args(["--port", "99999", "--players=99"])
+	var clamped: Dictionary = DedicatedArgs.parse(["--port", "99999", "--players=99"])
 	assert_eq(int(clamped["port"]), 65535)
 	assert_eq(int(clamped["players"]), 8)
 	# Seatless staging: dedicated authority stages local_team -1 but is
@@ -346,7 +346,7 @@ func test_dedicated_server_args_and_seatless_staging():
 	GameManager.stage_net_match(2, 1337, true, "enet", [0, 1], 0, {})
 	assert_eq(GameManager.local_team, -1)
 	assert_false(GameManager.is_spectator)
-	assert_true(NetworkManager.is_dedicated_server())
+	assert_true(GameManager.is_dedicated_server)
 	# Team derivation excludes the server's own lobby seat.
 	NetworkManager.leave()
 	assert_false(GameManager.is_dedicated_server, "leave() must clear dedicated mode")
@@ -398,19 +398,19 @@ func test_pure_manual_webrtc_host_and_guest_bootstrap():
 	# Host side: pure manual host queues a snapshot line first.
 	NetworkManager.leave()
 	assert_eq(NetworkManager.start_manual_host("Host"), OK)
-	assert_true(NetworkManager.is_manual_pure_host())
+	assert_true(NetworkManager._manual_pure_host)
 	var host_lines: String = NetworkManager.manual_signal_take()
 	assert_true(host_lines.contains("\"kind\":\"snapshot\"") or host_lines.contains("\"kind\": \"snapshot\""))
 	var donor_snapshot: Dictionary = LobbyLifecycle.snapshot_of(NetworkManager.lobby)
 	NetworkManager.leave()
-	assert_false(NetworkManager.is_manual_pure_host())
+	assert_false(NetworkManager._manual_pure_host)
 	# Guest side: applying the snapshot line bootstraps the RTC client.
 	var guest_line: String = JSON.stringify({
 		"v": 1, "from": 1, "to": 2, "kind": "snapshot",
 		"payload": {"lobby": donor_snapshot},
 	})
 	assert_true(NetworkManager.manual_signal_apply(guest_line))
-	assert_true(NetworkManager.is_manual_pure_guest())
+	assert_true(NetworkManager._manual_pure_guest)
 	assert_true(NetworkManager.lobby.has_player(2))
 	assert_not_null(NetworkManager._rtc)
 	# Second snapshot line is ignored once bootstrapped.

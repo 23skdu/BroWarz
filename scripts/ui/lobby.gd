@@ -6,6 +6,7 @@ extends Control
 # so the host re-validates every client payload.
 
 const MAP_NAMES: Array[String] = ["Desert", "Islands", "Forest"]
+const IceConfigRef := preload("res://scripts/core/ice_config.gd")
 const TRANSPORT_NAMES: Dictionary = {"enet": "ENet", "webrtc": "WebRTC", "webrtc_manual": "WebRTC (manual SDP)"}
 
 @onready var players_label: Label = $VBox/PlayersLabel
@@ -144,7 +145,9 @@ func _refresh() -> void:
 				var pending_lines := NetworkManager.manual_signal_take()
 				if not pending_lines.is_empty():
 					manual_out.append_text(pending_lines + "\n")
-		var diag: Dictionary = NetworkManager.webrtc_diagnostics()
+		var diag: Dictionary = IceConfigRef.diagnostics(
+			NetworkManager.lobby, SettingsManager, transport == "webrtc_manual",
+			bool(NetworkManager._rtc_promoted), bool(NetworkManager._rtc_failed), NetworkManager._rtc_conns.size())
 		if is_instance_valid(stun_edit) and not stun_edit.has_focus():
 			stun_edit.text = String(diag.get("stun_url", ""))
 			stun_edit.editable = host
@@ -306,7 +309,7 @@ func _build_ice_panel() -> void:
 	manual_create_btn.text = "Create Pure Manual Offer (host, no ENet listener)"
 	manual_create_btn.pressed.connect(_on_create_manual_offer)
 	manual_box.add_child(manual_create_btn)
-	manual_create_btn.visible = not NetworkManager.is_manual_pure_host() and not NetworkManager.is_manual_pure_guest()
+	manual_create_btn.visible = not NetworkManager._manual_pure_host and not NetworkManager._manual_pure_guest
 
 func _on_manual_signal_available() -> void:
 	if is_instance_valid(manual_out):
