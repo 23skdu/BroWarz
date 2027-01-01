@@ -25,6 +25,9 @@ signal peer_ai_takeover(team_id, peer_id)
 signal match_starting
 signal state_hash_received(peer_id, value, tick)
 
+## New local SDP/ICE text queued for manual copy/paste signaling.
+signal manual_signal_available
+
 enum State { IDLE, HOSTING, CONNECTING, HELLO_WAIT, LOBBY, MATCH }
 
 const DEFAULT_PORT: int = 7777
@@ -81,6 +84,8 @@ var _rtc_remote_ready: Dictionary = {}
 var _rtc_deadline_ms: float = -1.0
 var _rtc_failed: bool = false
 var _rtc_promoted: bool = false
+# Manual (copy/paste) WebRTC signaling outbox: one JSON object per line.
+var _manual_outbox: Array[String] = []
 var _old_enet_peer: MultiplayerPeer = null
 
 func _ready() -> void:
@@ -839,7 +844,7 @@ func _stage_from_lobby() -> void:
 	_stage_match_settings()
 	if (
 		lobby.phase == LobbyState.Phase.STARTING
-		and str(lobby.setting("transport", "enet")) == "webrtc"
+		and _wants_rtc()
 		and not is_host() and _rtc == null and not _rtc_failed and not _rtc_promoted
 	):
 		_begin_webrtc_client()
@@ -850,7 +855,7 @@ func _if_all_ready_begin_webrtc_or_finish() -> void:
 	for pid in lobby.connected_ids():
 		if not _match_ready.has(pid):
 			return
-	if str(lobby.setting("transport", "enet")) == "webrtc":
+	if _wants_rtc():
 		if _rtc == null and not _rtc_failed:
 			_begin_webrtc_host()
 			return
@@ -907,6 +912,65 @@ func _net_teams() -> Array:
 # WebRTC transport (signaling relayed over the ENet lobby channel)
 # =====================================================================
 
+## WebRTC transports (auto-relayed or manual copy/paste signaling).
+func _wants_rtc() -> bool:
+	return str(lobby.setting("transport", "enet")) in ["webrtc", "webrtc_manual"]
+
+func _is_manual_rtc() -> bool:
+	return str(lobby.setting("transport", "enet")) == "webrtc_manual"
+
+func _manual_queue(to_id: int, kind: String, payload: Dictionary) -> void:
+	_manual_outbox.append(JSON.stringify({
+		"v": 1, "from": _my_id(), "to": to_id, "kind": kind, "payload": payload,
+	}))
+	manual_signal_available.emit()
+
+## Drain queued manual-signaling lines for the user to copy out.
+func manual_signal_take() -> String:
+	if _manual_outbox.is_empty():
+		return ""
+	var out := "\n".join(_manual_outbox)
+	_manual_outbox.clear()
+	return out
+
+## Apply pasted manual-signaling text. Fail-closed per line: version,
+## addressing (to == me, from != me), kind whitelist and the existing
+## _handle_rtc_signal payload caps all must pass. Returns true when at
+## least one line was applied to a live RTC connection.
+func manual_signal_apply(text: String) -> bool:
+	if text.strip_edges().is_empty() or text.length() > 262144:
+		return false
+	var applied := false
+	for raw_line in text.split("\n"):
+		var line := raw_line.strip_edges()
+		if line.is_empty():
+			continue
+		var json := JSON.new()
+		if json.parse(line) != OK:
+			continue
+		var parsed = json.data
+		if not (parsed is Dictionary):
+			continue
+		var d: Dictionary = parsed
+		if int(d.get("v", 0)) != 1:
+			continue
+		if int(d.get("to", -1)) != _my_id():
+			continue
+		var from_id := int(d.get("from", 0))
+		if from_id <= 0 or from_id == _my_id():
+			continue
+		var kind := str(d.get("kind", ""))
+		if kind not in ["desc", "ice"]:
+			continue
+		var payload = d.get("payload", {})
+		if not (payload is Dictionary):
+			continue
+		if _rtc == null or not _rtc_conns.has(from_id):
+			continue
+		_handle_rtc_signal(from_id, kind, payload)
+		applied = true
+	return applied
+
 func _begin_webrtc_host() -> void:
 	_rtc = WebRTCMultiplayerPeer.new()
 	if _rtc.create_server() != OK:
@@ -917,6 +981,9 @@ func _begin_webrtc_host() -> void:
 			continue
 		_rtc_add_conn(pid)
 	_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
+	if _is_manual_rtc() and lobby.connected_ids().size() != 2:
+		# Copy/paste signaling is a 2-peer mesh only; degrade to ENet.
+		_webrtc_give_up()
 
 func _begin_webrtc_client() -> void:
 	_rtc = WebRTCMultiplayerPeer.new()
@@ -925,6 +992,8 @@ func _begin_webrtc_client() -> void:
 		return
 	_rtc_add_conn(1)
 	_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
+	if _is_manual_rtc() and lobby.connected_ids().size() != 2:
+		_webrtc_give_up()
 
 func webrtc_ice_config() -> Dictionary:
 	var stun := String(lobby.setting("stun_url", ""))
@@ -953,7 +1022,7 @@ func webrtc_diagnostics() -> Dictionary:
 		"transport": String(lobby.setting("transport", "enet")),
 		"stun_url": stun,
 		"turn_url": turn,
-		"signaling": "ENet lobby relay (auto-fallback to ENet on ICE failure)",
+		"signaling": "Manual SDP copy/paste (2 players)" if _is_manual_rtc() else "ENet lobby relay (auto-fallback to ENet on ICE failure)",
 		"promoted": _rtc_promoted,
 		"failed": _rtc_failed,
 		"peers": _rtc_conns.size(),
@@ -977,7 +1046,9 @@ func _on_rtc_sdp(type: String, sdp: String, pid: int) -> void:
 		return
 	var conn: WebRTCPeerConnection = _rtc_conns[pid]
 	conn.set_local_description(type, sdp)
-	if _i_am_server():
+	if _is_manual_rtc():
+		_manual_queue(pid, "desc", {"type": type, "sdp": sdp})
+	elif _i_am_server():
 		_srv_rtc.rpc_id(pid, 1, "desc", {"type": type, "sdp": sdp})
 	else:
 		_cli_rtc.rpc_id(1, "desc", pid, {"type": type, "sdp": sdp})
@@ -986,7 +1057,9 @@ func _on_rtc_ice(media: String, index: int, sdp_name: String, pid: int) -> void:
 	if _rtc == null or not _rtc_conns.has(pid):
 		return
 	var payload := {"media": media, "index": index, "name": sdp_name}
-	if _i_am_server():
+	if _is_manual_rtc():
+		_manual_queue(pid, "ice", payload)
+	elif _i_am_server():
 		_srv_rtc.rpc_id(pid, 1, "ice", payload)
 	else:
 		_cli_rtc.rpc_id(1, "ice", pid, payload)

@@ -22,7 +22,7 @@ const ALLOWED_COMMAND_TYPES: Array[String] = [
 	"capture", "demolish", "diplomacy", "sonar_buoy", "chat", "surrender",
 	"rally", "cancel_queue", "ping", "attack",
 ]
-const ALLOWED_TRANSPORTS: Array[String] = ["enet", "webrtc"]
+const ALLOWED_TRANSPORTS: Array[String] = ["enet", "webrtc", "webrtc_manual"]
 const ALLOWED_CHAT_SCOPES: Array[String] = ["all", "team"]
 const ALLOWED_SURRENDER_ACTIONS: Array[String] = ["propose", "accept", "cancel"]
 

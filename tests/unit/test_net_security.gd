@@ -137,6 +137,8 @@ func test_sanitize_patrol_guard_chat_surrender_and_ice_urls():
 	assert_true(NetSecurity.is_valid_ice_url("turns:relay.example.com:5349"))
 	assert_false(NetSecurity.is_valid_ice_url("http://evil.invalid"))
 	assert_false(NetSecurity.is_valid_ice_url("stun:bad host/path"))
+	var manual_cfg := NetSecurity.sanitize_settings({"transport": "webrtc_manual"})
+	assert_eq(manual_cfg.get("transport", ""), "webrtc_manual")
 	var ice_cfg := NetSecurity.sanitize_settings({
 		"stun_url": "stun:stun.example.org:3478",
 		"turn_url": "http://rejected.invalid",

@@ -1450,6 +1450,35 @@ func test_scheduled_network_commands_execute_at_their_tick():
 	NetworkManager.leave()
 	NetworkManager.attach_game(null)
 
+func test_manual_webrtc_signaling_queue_and_validation():
+	NetworkManager.leave()
+	# Queue → take roundtrip preserves addressing and payload.
+	NetworkManager._manual_queue(2, "desc", {"type": "offer", "sdp": "v=0 fake"})
+	var taken: String = NetworkManager.manual_signal_take()
+	assert_true(taken.contains("offer"))
+	assert_true(taken.contains("\"to\":2"))
+	assert_eq(NetworkManager.manual_signal_take(), "")
+	# Fail-closed validation: garbage, wrong version, wrong addressee,
+	# self-originated lines and (offline) no live RTC connection.
+	assert_false(NetworkManager.manual_signal_apply("not json"))
+	assert_false(NetworkManager.manual_signal_apply("[1,2,3]"))
+	assert_false(NetworkManager.manual_signal_apply(""))
+	assert_false(NetworkManager.manual_signal_apply('{"v":2,"from":2,"to":1,"kind":"desc","payload":{}}'))
+	assert_false(NetworkManager.manual_signal_apply('{"v":1,"from":2,"to":999,"kind":"desc","payload":{"type":"offer","sdp":"x"}}'))
+	assert_false(NetworkManager.manual_signal_apply('{"v":1,"from":1,"to":1,"kind":"desc","payload":{"type":"offer","sdp":"x"}}'))
+	assert_false(NetworkManager.manual_signal_apply('{"v":1,"from":2,"to":1,"kind":"desc","payload":{"type":"offer","sdp":"x"}}'), "no live RTC conn offline")
+	# Lobby exposes the manual panel only for the manual transport.
+	NetworkManager.lobby.add_player(1, "Host", "1.2.3.4")
+	NetworkManager.lobby.add_player(2, "Guest", "5.6.7.8")
+	assert_true(NetworkManager.lobby.update_settings(1, {"transport": "webrtc_manual"}))
+	var lobby_ui = LOBBY_SCENE.instantiate()
+	add_child_autofree(lobby_ui)
+	lobby_ui._refresh()
+	assert_not_null(lobby_ui.manual_box)
+	assert_true(lobby_ui.manual_box.visible)
+	assert_true(String(lobby_ui.ice_diag_label.text).contains("Manual"))
+	NetworkManager.leave()
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

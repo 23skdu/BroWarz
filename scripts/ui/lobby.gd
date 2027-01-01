@@ -6,7 +6,7 @@ extends Control
 # so the host re-validates every client payload.
 
 const MAP_NAMES: Array[String] = ["Desert", "Islands", "Forest"]
-const TRANSPORT_NAMES: Dictionary = {"enet": "ENet", "webrtc": "WebRTC"}
+const TRANSPORT_NAMES: Dictionary = {"enet": "ENet", "webrtc": "WebRTC", "webrtc_manual": "WebRTC (manual SDP)"}
 
 @onready var players_label: Label = $VBox/PlayersLabel
 @onready var map_btn: Button = $VBox/SettingsBox/MapButton
@@ -24,6 +24,9 @@ const TRANSPORT_NAMES: Dictionary = {"enet": "ENet", "webrtc": "WebRTC"}
 @onready var leave_btn: Button = $VBox/ButtonsHBox/LeaveButton
 @onready var status: Label = $VBox/StatusLabel
 
+var manual_box: VBoxContainer = null
+var manual_out: TextEdit = null
+var manual_in: TextEdit = null
 var kick_box: HBoxContainer = null
 var ice_box: VBoxContainer = null
 var stun_edit: LineEdit = null
@@ -65,6 +68,7 @@ func _ready() -> void:
 	NetworkManager.connection_failed.connect(_on_session_ended)
 	NetworkManager.server_left.connect(_on_session_ended)
 	NetworkManager.kicked.connect(_on_session_ended)
+	NetworkManager.manual_signal_available.connect(_on_manual_signal_available)
 	NetworkManager.peer_status.connect(_on_peer_status)
 	_refresh()
 
@@ -74,6 +78,7 @@ func _exit_tree() -> void:
 	_disconnect_if_connected(NetworkManager.connection_failed, _on_session_ended)
 	_disconnect_if_connected(NetworkManager.server_left, _on_session_ended)
 	_disconnect_if_connected(NetworkManager.kicked, _on_session_ended)
+	_disconnect_if_connected(NetworkManager.manual_signal_available, _on_manual_signal_available)
 	_disconnect_if_connected(NetworkManager.peer_status, _on_peer_status)
 
 func _refresh() -> void:
@@ -132,7 +137,9 @@ func _refresh() -> void:
 	var transport := str(lob.setting("transport", "enet"))
 	transport_btn.text = "Transport: %s" % str(TRANSPORT_NAMES.get(transport, transport))
 	if is_instance_valid(ice_box):
-		ice_box.visible = (transport == "webrtc")
+		ice_box.visible = (transport in ["webrtc", "webrtc_manual"])
+		if is_instance_valid(manual_box):
+			manual_box.visible = (transport == "webrtc_manual")
 		var diag: Dictionary = NetworkManager.webrtc_diagnostics()
 		if is_instance_valid(stun_edit) and not stun_edit.has_focus():
 			stun_edit.text = String(diag.get("stun_url", ""))
@@ -193,7 +200,8 @@ func _on_transport_pressed() -> void:
 	if not NetworkManager.is_host():
 		return
 	var cur := str(NetworkManager.lobby.setting("transport", "enet"))
-	NetworkManager.request_settings({"transport": "webrtc" if cur == "enet" else "enet"})
+	var next := "webrtc_manual" if cur == "webrtc" else ("enet" if cur == "webrtc_manual" else "webrtc")
+	NetworkManager.request_settings({"transport": next})
 
 func _on_alliance_pressed() -> void:
 	if not NetworkManager.is_host():
@@ -264,6 +272,46 @@ func _build_ice_panel() -> void:
 	ice_diag_label = Label.new()
 	ice_diag_label.name = "IceDiagnosticsLabel"
 	ice_box.add_child(ice_diag_label)
+	# Manual SDP exchange (2-player): copy your lines out, paste theirs in.
+	manual_box = VBoxContainer.new()
+	manual_box.name = "ManualSignalBox"
+	manual_box.visible = false
+	ice_box.add_child(manual_box)
+	var manual_hint := Label.new()
+	manual_hint.text = "Manual signaling: copy YOUR signal lines to the other player; paste THEIR reply below."
+	manual_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	manual_box.add_child(manual_hint)
+	manual_out = TextEdit.new()
+	manual_out.name = "ManualSignalOut"
+	manual_out.editable = false
+	manual_out.custom_minimum_size = Vector2(520, 64)
+	manual_out.placeholder_text = "Your signal lines appear here…"
+	manual_box.add_child(manual_out)
+	manual_in = TextEdit.new()
+	manual_in.name = "ManualSignalIn"
+	manual_in.custom_minimum_size = Vector2(520, 64)
+	manual_in.placeholder_text = "Paste the other player's signal lines here…"
+	manual_box.add_child(manual_in)
+	var manual_apply_btn := Button.new()
+	manual_apply_btn.name = "ApplySignalButton"
+	manual_apply_btn.text = "Apply Pasted Signal"
+	manual_apply_btn.pressed.connect(_on_apply_manual_signal)
+	manual_box.add_child(manual_apply_btn)
+
+func _on_manual_signal_available() -> void:
+	if is_instance_valid(manual_out):
+		var pending := NetworkManager.manual_signal_take()
+		if not pending.is_empty():
+			manual_out.append_text(pending + "\n")
+
+func _on_apply_manual_signal() -> void:
+	if not is_instance_valid(manual_in):
+		return
+	if NetworkManager.manual_signal_apply(manual_in.text):
+		status.text = "Signal applied."
+		manual_in.clear()
+	else:
+		status.text = "Signal rejected — check the lines are addressed to you and complete."
 
 func _on_apply_ice_pressed() -> void:
 	if not NetworkManager.is_host():

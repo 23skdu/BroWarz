@@ -223,7 +223,7 @@ func stage_net_match(
 	map_type = clampi(map_t, 0, 2)
 	match_seed = seed_value
 	fog_enabled = fog
-	net_transport = transport if transport in ["enet", "webrtc"] else "enet"
+	net_transport = transport if transport in ["enet", "webrtc", "webrtc_manual"] else "enet"
 	teams = match_teams.duplicate()
 	if teams.is_empty():
 		teams = [0, 1]
