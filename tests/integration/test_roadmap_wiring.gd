@@ -1227,6 +1227,88 @@ func test_lobby_kick_button_removes_player_for_host():
 	assert_false(NetworkManager.kick_player(1), "the host can never be kicked")
 	NetworkManager.leave()
 
+func _new_editor(w: int = 32, h: int = 32):
+	GameManager.match_mode = GameManager.Mode.MAP_EDITOR
+	var editor = MAP_EDITOR_SCENE.instantiate()
+	add_child_autofree(editor)
+	editor.map_data = MapData.new(w, h)
+	editor._refresh_image()
+	return editor
+
+func test_map_editor_size_selection_and_camera_clamp():
+	var editor = _new_editor(128, 128)
+	assert_not_null(editor.width_spin)
+	assert_not_null(editor.height_spin)
+	editor.width_spin.value = 64.0
+	editor.height_spin.value = 48.0
+	editor._create_new_map()
+	assert_eq(editor.map_data.width, 64)
+	assert_eq(editor.map_data.height, 48)
+	assert_true(String(editor.status_label.text).contains("64x48"))
+	# Camera panned far off-map is clamped back over the terrain.
+	editor.camera.position = Vector2(-99999, 99999)
+	editor._clamp_camera_pan()
+	var world := Vector2(64.0 * 16.0, 48.0 * 16.0)
+	assert_true(editor.camera.position.x >= 0.0 and editor.camera.position.x <= world.x)
+	assert_true(editor.camera.position.y >= 0.0 and editor.camera.position.y <= world.y)
+	assert_true(editor.camera.position.x > 0.0 and editor.camera.position.y < world.y)
+
+func test_map_editor_dirty_confirm_main_menu_and_test_play():
+	var editor = _new_editor(32, 32)
+	# Make the map valid + playable: two spawns, balanced deposits.
+	editor.map_data.set_hq_spawn(0, 4, 4)
+	editor.map_data.set_hq_spawn(1, 27, 27)
+	var dep_offsets := [Vector2i(-1, 0), Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1)]
+	for type in range(4):
+		var off: Vector2i = dep_offsets[type]
+		editor.map_data.add_deposit(type, 4 + off.x, 4 + off.y)
+		editor.map_data.add_deposit(type, 27 + off.x, 27 + off.y)
+	assert_true(bool(MapData.validate_map(editor.map_data)["ok"]))
+	editor._mark_dirty()
+	editor._request_main_menu()
+	assert_eq(editor._pending_confirm_action, "callable")
+	assert_true(editor.confirm_dialog.visible)
+	editor.confirm_dialog.hide()
+	editor._test_play_map()
+	assert_eq(editor._pending_confirm_action, "test_play")
+	assert_true(editor.confirm_dialog.visible)
+	editor.confirm_dialog.hide()
+
+func test_map_editor_noop_undo_suppression_and_mirror_hq():
+	var editor = _new_editor(16, 16)
+	editor.selected_terrain = MapData.Terrain.PLAINS
+	var undo_before: int = editor.undo_stack.size()
+	editor._fill_entire_map()
+	assert_eq(editor.undo_stack.size(), undo_before, "filling with the existing terrain must not push undo")
+	# Flood fill over an already-PLAINS region via the paint path is a no-op.
+	editor.selected_tool = editor.Tool.FLOOD_FILL
+	var view: Vector2 = editor.get_viewport_rect().size
+	var world := Vector2(2.5 * 16.0, 2.5 * 16.0)
+	var screen: Vector2 = view * 0.5 + (world - editor.camera.position) * editor.camera.zoom.x
+	editor._paint_at_screen(screen)
+	assert_eq(editor.undo_stack.size(), undo_before, "no-op flood fill must not push undo")
+	# Marker no-op: placing the same HQ twice records undo only once.
+	editor.selected_tool = editor.Tool.HQ
+	editor.selected_team = 0
+	editor.mirror_x = false
+	editor.mirror_y = false
+	editor._place_marker(2, 2)
+	var after_first: int = editor.undo_stack.size()
+	editor._paint_at_screen(screen)
+	# (paint path pushes only when will_change; first placement was direct,
+	# so simulate the paint-path second placement explicitly:)
+	editor._paint_at_screen(screen)
+	assert_eq(editor.undo_stack.size(), after_first, "re-placing the same HQ must not push undo")
+	# Both-axes mirror: all four corners get their own team spawn.
+	editor.mirror_x = true
+	editor.mirror_y = true
+	editor.selected_team = 0
+	editor._place_marker(2, 2)
+	assert_eq(editor.map_data.get_hq_spawn(0), Vector2i(2, 2))
+	assert_eq(editor.map_data.get_hq_spawn(1), Vector2i(13, 2))
+	assert_eq(editor.map_data.get_hq_spawn(2), Vector2i(2, 13))
+	assert_eq(editor.map_data.get_hq_spawn(3), Vector2i(13, 13))
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

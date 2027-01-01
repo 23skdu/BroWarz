@@ -1,6 +1,8 @@
 # scripts/game/map_editor.gd
 extends Node2D
 
+const CameraBoundsRef := preload("res://scripts/core/camera_bounds.gd")
+
 var map_data: MapData
 var terrain_image: Image
 var terrain_texture: ImageTexture
@@ -25,6 +27,9 @@ var redo_stack: Array[Dictionary] = []
 var _stroke_recorded: bool = false
 var _pending_confirm_action: String = ""
 var _pending_save_path: String = ""
+var _pending_confirm_callable: Callable = Callable()
+var width_spin: SpinBox
+var height_spin: SpinBox
 
 const MAX_UNDO_STEPS: int = 30
 const MIN_ZOOM: float = 0.45
@@ -74,8 +79,8 @@ func _ready() -> void:
 		map_data.name = "Custom Battlefield"
 		map_data.author = "Commander"
 	camera = Camera2D.new()
-	camera.position = Vector2(960, 540)
 	add_child(camera)
+	_center_camera_on_map()
 
 	terrain_image = UnitVisual.build_terrain_map_image(map_data, TERRAIN_PPT)
 	terrain_texture = ImageTexture.create_from_image(terrain_image)
@@ -121,6 +126,28 @@ func _build_ui() -> void:
 	top_bar.add_child(editor_title_label)
 
 	_add_btn(top_bar, "New", _request_new_map)
+	var w_label := Label.new()
+	w_label.text = "W"
+	top_bar.add_child(w_label)
+	width_spin = SpinBox.new()
+	width_spin.name = "WidthSpin"
+	width_spin.min_value = 16.0
+	width_spin.max_value = 512.0
+	width_spin.step = 16.0
+	width_spin.value = float(map_data.width) if map_data != null else 128.0
+	width_spin.custom_minimum_size = Vector2(74, 0)
+	top_bar.add_child(width_spin)
+	var h_label := Label.new()
+	h_label.text = "H"
+	top_bar.add_child(h_label)
+	height_spin = SpinBox.new()
+	height_spin.name = "HeightSpin"
+	height_spin.min_value = 16.0
+	height_spin.max_value = 512.0
+	height_spin.step = 16.0
+	height_spin.value = float(map_data.height) if map_data != null else 128.0
+	height_spin.custom_minimum_size = Vector2(74, 0)
+	top_bar.add_child(height_spin)
 	_add_btn(top_bar, "Save", _save_map)
 	_add_btn(top_bar, "Save As…", _open_save_dialog)
 	_add_btn(top_bar, "Browse…", _open_load_dialog)
@@ -134,7 +161,7 @@ func _build_ui() -> void:
 
 	_add_btn(top_bar, "Validate", _validate_current_map)
 	_add_btn(top_bar, "Play vs AI", _test_play_map)
-	_add_btn(top_bar, "Main Menu", func(): SceneManager.goto_scene("res://scenes/main_menu.tscn"))
+	_add_btn(top_bar, "Main Menu", _request_main_menu)
 
 	# --- Three-Pane HSplitContainer Workspace ---------------------------------
 	workspace_split = HSplitContainer.new()
@@ -498,11 +525,25 @@ func _cycle_brush_size() -> void:
 	if is_instance_valid(brush_slider):
 		brush_slider.set_value_no_signal(float(brush_radius))
 
+## Keep the camera center over the map (shared math with the game scene).
+func _clamp_camera_pan() -> void:
+	if camera == null or map_data == null:
+		return
+	var world := Vector2(float(map_data.width) * TILE_SIZE, float(map_data.height) * TILE_SIZE)
+	camera.position = CameraBoundsRef.clamp_position(camera.position, world, get_viewport_rect().size, camera.zoom.x)
+
+func _center_camera_on_map() -> void:
+	if camera == null or map_data == null:
+		return
+	camera.position = Vector2(float(map_data.width) * TILE_SIZE * 0.5, float(map_data.height) * TILE_SIZE * 0.5)
+	_clamp_camera_pan()
+
 func _set_zoom(z: float) -> void:
 	if camera == null:
 		return
 	var clamped := clampf(z, MIN_ZOOM, MAX_ZOOM)
 	camera.zoom = Vector2(clamped, clamped)
+	_clamp_camera_pan()
 	if is_instance_valid(zoom_label):
 		zoom_label.text = "%d%%" % int(round(clamped * 100.0))
 	queue_redraw()
@@ -579,6 +620,16 @@ func flood_fill(start_x: int, start_y: int, new_terrain: int) -> int:
 	return total_filled
 
 func _fill_entire_map() -> void:
+	# No-op suppression: filling with the already-everywhere terrain must
+	# not push an undo snapshot, clear redo, or re-mark the map dirty.
+	var any_different := false
+	for t in map_data.tiles:
+		if int(t) != selected_terrain:
+			any_different = true
+			break
+	if not any_different:
+		_set_status("Map is already filled with %s." % MapData.terrain_name(selected_terrain))
+		return
 	push_undo_snapshot()
 	for i in range(map_data.tiles.size()):
 		map_data.tiles[i] = selected_terrain
@@ -637,6 +688,7 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(SettingsManager.hotkey("camera_right")) or Input.is_key_pressed(KEY_RIGHT): pan.x += 1
 	if pan != Vector2.ZERO and camera != null:
 		camera.position += pan * float(SettingsManager.get_setting("camera_speed", 420.0)) * delta / maxf(0.25, camera.zoom.x)
+		_clamp_camera_pan()
 		if show_grid:
 			queue_redraw()
 
@@ -647,12 +699,25 @@ func _paint_at_screen(screen_pos: Vector2) -> void:
 	if not map_data.in_bounds(center_tx, center_ty):
 		return
 	if selected_tool == Tool.FLOOD_FILL:
+		# No-op suppression: only record undo when some seed region would
+		# actually change terrain.
+		var would_change := false
+		for seed_pt in _symmetric_coords(center_tx, center_ty):
+			if map_data.get_terrain(seed_pt.x, seed_pt.y) != selected_terrain:
+				would_change = true
+				break
+		if not would_change:
+			return
 		push_undo_snapshot()
 		var filled := flood_fill(center_tx, center_ty, selected_terrain)
 		if filled > 0:
 			_set_status("Flood-filled %d tile(s) with %s." % [filled, MapData.terrain_name(selected_terrain)], STATUS_OK)
 		return
 	if selected_tool != Tool.TERRAIN:
+		# No-op suppression for markers (re-placing an identical HQ/deposit
+		# or erasing nothing must not pollute the undo stack).
+		if not _marker_will_change(_symmetric_coords(center_tx, center_ty)):
+			return
 		push_undo_snapshot()
 		_place_marker(center_tx, center_ty)
 		return
@@ -678,6 +743,34 @@ func _paint_at_screen(screen_pos: Vector2) -> void:
 		_refresh_inspector()
 		queue_redraw()
 
+## Would placing/erasing the current tool at `pts` change anything?
+## Mirrors _symmetric_coords ordering: [primary, mirror-x, mirror-y, diag].
+func _marker_will_change(pts: Array[Vector2i]) -> bool:
+	match selected_tool:
+		Tool.HQ:
+			for idx in range(pts.size()):
+				var team := (selected_team + idx) % MapData.MAX_TEAMS
+				if map_data.get_hq_spawn(team) != pts[idx]:
+					return true
+		Tool.DEPOSIT:
+			for pt in pts:
+				var exists := false
+				for d in map_data.deposits:
+					if int(d.get("x", -1)) == pt.x and int(d.get("y", -1)) == pt.y and int(d.get("type", -1)) == selected_resource:
+						exists = true
+						break
+				if not exists:
+					return true
+		Tool.ERASE:
+			for pt in pts:
+				for team in range(MapData.MAX_TEAMS):
+					if map_data.get_hq_spawn(team) == pt:
+						return true
+				for d in map_data.deposits:
+					if int(d.get("x", -1)) == pt.x and int(d.get("y", -1)) == pt.y:
+						return true
+	return false
+
 func _place_marker(tx: int, ty: int) -> void:
 	if not map_data.in_bounds(tx, ty):
 		return
@@ -685,14 +778,17 @@ func _place_marker(tx: int, ty: int) -> void:
 	var changed := false
 	match selected_tool:
 		Tool.HQ:
-			if map_data.set_hq_spawn(selected_team, tx, ty):
-				changed = true
-				_set_status("Team %d HQ spawn placed at (%d, %d)." % [selected_team, tx, ty])
-			if (mirror_x or mirror_y) and pts.size() > 1:
-				var pair_team := (selected_team + 1) % MapData.MAX_TEAMS
-				var mp := pts[pts.size() - 1]
-				if map_data.set_hq_spawn(pair_team, mp.x, mp.y):
+			# Per-corner teams in _symmetric_coords order: primary gets the
+			# selected team, mirror-x +1, mirror-y +2, diagonal +3 (mod 4).
+			# The old code only ever placed the LAST point for (team+1),
+			# so both-axes mirroring lost the side corners entirely.
+			for idx in range(pts.size()):
+				var corner_team := (selected_team + idx) % MapData.MAX_TEAMS
+				var pt: Vector2i = pts[idx]
+				if map_data.set_hq_spawn(corner_team, pt.x, pt.y):
 					changed = true
+			if changed:
+				_set_status("Team %d HQ spawn placed at (%d, %d)." % [selected_team, tx, ty])
 		Tool.DEPOSIT:
 			for pt in pts:
 				if map_data.add_deposit(selected_resource, pt.x, pt.y):
@@ -776,6 +872,33 @@ func _on_recent_map_selected(index: int) -> void:
 		map_path_edit.text = path
 	_load_map()
 
+## Show the discard-changes confirmation for `action` (see
+## _on_confirm_accepted). Returns true when the dialog was shown.
+func _confirm_discard(message: String, action: String) -> bool:
+	if not is_instance_valid(confirm_dialog):
+		return false
+	_pending_confirm_action = action
+	confirm_dialog.title = "Discard Unsaved Changes?"
+	confirm_dialog.dialog_text = message
+	confirm_dialog.popup_centered(Vector2i(460, 160))
+	return true
+
+## Dirty guard for actions that abandon the current map: shows the
+## confirmation and defers `continuation` until accepted.
+func _guard_discard(message: String, continuation: Callable) -> bool:
+	if not dirty:
+		return false
+	_pending_confirm_callable = continuation
+	return _confirm_discard(message, "callable")
+
+func _request_main_menu() -> void:
+	if _guard_discard("You have unsaved map edits. Leave for the main menu and discard changes?", Callable(self, "_goto_main_menu")):
+		return
+	_goto_main_menu()
+
+func _goto_main_menu() -> void:
+	SceneManager.goto_scene("res://scenes/main_menu.tscn")
+
 func _request_new_map() -> void:
 	if dirty and is_instance_valid(confirm_dialog):
 		_pending_confirm_action = "new"
@@ -785,13 +908,21 @@ func _request_new_map() -> void:
 		return
 	_create_new_map()
 
-func _create_new_map() -> void:
-	var fresh := MapData.new(128, 128)
+func _create_new_map(new_w: int = -1, new_h: int = -1) -> void:
+	var w := new_w
+	var h := new_h
+	if w < 0:
+		w = int(round(float(width_spin.value))) if is_instance_valid(width_spin) else 128
+	if h < 0:
+		h = int(round(float(height_spin.value))) if is_instance_valid(height_spin) else 128
+	w = clampi(w, 16, 512)
+	h = clampi(h, 16, 512)
+	var fresh := MapData.new(w, h)
 	fresh.name = "Untitled Battlefield"
 	fresh.author = "Commander"
 	undo_stack.clear()
 	redo_stack.clear()
-	_apply_loaded_map(fresh, "Created new 128x128 blank map.")
+	_apply_loaded_map(fresh, "Created new %dx%d blank map." % [w, h])
 	_refresh_undo_buttons()
 
 func _open_save_dialog() -> void:
@@ -806,6 +937,11 @@ func _open_save_dialog() -> void:
 	file_dialog.popup_centered(Vector2i(640, 440))
 
 func _open_load_dialog() -> void:
+	if _guard_discard("You have unsaved map edits. Open another map and discard changes?", Callable(self, "_do_open_load_dialog")):
+		return
+	_do_open_load_dialog()
+
+func _do_open_load_dialog() -> void:
 	if not is_instance_valid(file_dialog):
 		_load_map()
 		return
@@ -832,12 +968,22 @@ func _on_file_dialog_selected(path: String) -> void:
 	else:
 		if is_instance_valid(map_path_edit):
 			map_path_edit.text = path
-		_load_map()
+		# Browse was already dirty-guarded; loading now is the confirmed path.
+		_do_load_map()
 
 func _on_confirm_accepted() -> void:
 	var action := _pending_confirm_action
 	_pending_confirm_action = ""
-	if action == "new":
+	if action == "callable" and _pending_confirm_callable.is_valid():
+		var continuation: Callable = _pending_confirm_callable
+		_pending_confirm_callable = Callable()
+		continuation.call()
+		return
+	if action == "main_menu":
+		_goto_main_menu()
+	elif action == "test_play":
+		_do_test_play()
+	elif action == "new":
 		_create_new_map()
 	elif action == "overwrite" and not _pending_save_path.is_empty():
 		if is_instance_valid(map_path_edit):
@@ -876,6 +1022,11 @@ func _apply_loaded_map(loaded: MapData, message: String, loaded_path: String = "
 	if is_instance_valid(map_path_edit):
 		map_path_edit.text = loaded_path if not loaded_path.is_empty() else _default_map_path()
 	_clear_dirty()
+	if is_instance_valid(width_spin):
+		width_spin.set_value_no_signal(float(map_data.width))
+	if is_instance_valid(height_spin):
+		height_spin.set_value_no_signal(float(map_data.height))
+	_center_camera_on_map()
 	_refresh_image()
 	_refresh_inspector()
 	_set_status(message, STATUS_OK)
@@ -896,6 +1047,11 @@ func _save_map() -> void:
 	_set_status("%s (quick-load map updated)." % str(result.get("reason", "Map saved.")), STATUS_OK)
 
 func _load_map() -> void:
+	if _guard_discard("You have unsaved map edits. Load a map from disk and discard changes?", Callable(self, "_do_load_map")):
+		return
+	_do_load_map()
+
+func _do_load_map() -> void:
 	_sync_metadata()
 	var path := _map_path()
 	var result := MapSerializer.load_with_result(path)
@@ -917,6 +1073,11 @@ func _load_map() -> void:
 		], STATUS_WARN)
 
 func _load_default_map() -> void:
+	if _guard_discard("You have unsaved map edits. Load the quick map and discard changes?", Callable(self, "_do_load_default_map")):
+		return
+	_do_load_default_map()
+
+func _do_load_default_map() -> void:
 	var result := MapSerializer.load_with_result("user://custom_map.bwm")
 	if not bool(result.get("ok", false)):
 		_set_status("Quick map unavailable: %s" % str(result.get("reason", "unknown error")), STATUS_ERROR)
@@ -943,6 +1104,11 @@ func _export_share_code() -> void:
 	], STATUS_OK if copied else STATUS_WARN)
 
 func _import_share_code() -> void:
+	if _guard_discard("You have unsaved map edits. Import a shared map and discard changes?", Callable(self, "_do_import_share_code")):
+		return
+	_do_import_share_code()
+
+func _do_import_share_code() -> void:
 	var code := ""
 	if is_instance_valid(share_code_edit) and not share_code_edit.text.strip_edges().is_empty():
 		code = share_code_edit.text.strip_edges()
@@ -982,10 +1148,22 @@ func _test_play_map() -> void:
 	if not bool(check.get("ok", false)):
 		_set_status("Cannot test play: %s" % String(check.get("reason", "unknown issue")), STATUS_ERROR)
 		return
+	# Test-play saves to disk and leaves the editor: confirm discarding
+	# the in-editor dirty state first (the save is the derived-path copy).
+	if dirty and is_instance_valid(confirm_dialog):
+		_pending_confirm_action = "test_play"
+		confirm_dialog.title = "Leave Editor to Test Play?"
+		confirm_dialog.dialog_text = "You have unsaved map edits. Test-play will save a derived copy and leave the editor — continue?"
+		confirm_dialog.popup_centered(Vector2i(460, 160))
+		return
+	_do_test_play()
+
+func _do_test_play() -> void:
 	var result := MapSerializer.save_with_result(map_data, "", false)
 	if not bool(result.get("ok", false)):
 		_set_status("Cannot test play: %s" % str(result.get("reason", "unknown error")), STATUS_ERROR)
 		return
+	_clear_dirty()
 	GameManager.start_single_player(
 		GameManager.ai_difficulty, map_data,
 		clampi(GameManager.player_faction, 0, 3),
