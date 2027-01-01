@@ -23,7 +23,7 @@ signal kicked(reason)
 signal peer_status(peer_id, message)
 signal peer_ai_takeover(team_id, peer_id)
 signal match_starting
-signal state_hash_received(peer_id, value)
+signal state_hash_received(peer_id, value, tick)
 
 enum State { IDLE, HOSTING, CONNECTING, HELLO_WAIT, LOBBY, MATCH }
 
@@ -227,13 +227,15 @@ func request_start() -> void:
 		_cli_start.rpc_id(1)
 
 ## Periodic simulation checksum for desync detection (throttled).
-func broadcast_hash(value: int) -> void:
+## The tick tag lets receivers compare equal-tick hashes instead of
+## comparing the sender's past state against their current state.
+func broadcast_hash(value: int, tick: int = -1) -> void:
 	if not _has_peer() or state != State.MATCH:
 		return
 	if _now() - _last_hash_tx_ms < HASH_MIN_INTERVAL_MS:
 		return
 	_last_hash_tx_ms = _now()
-	_cli_hash.rpc(value)
+	_cli_hash.rpc(value, tick)
 
 ## Bind/unbind the active game scene as the command sink.
 func attach_game(node: Node) -> void:
@@ -615,7 +617,7 @@ func _cli_cmd(cmd: Dictionary) -> void:
 	_host_process(sender, clean)
 
 @rpc("any_peer", "call_remote", "reliable")
-func _cli_hash(value: int) -> void:
+func _cli_hash(value: int, tick: int = -1) -> void:
 	var sender := multiplayer.get_remote_sender_id()
 	if sender < 1:
 		return
@@ -627,7 +629,7 @@ func _cli_hash(value: int) -> void:
 	if _now() - last < HASH_MIN_INTERVAL_MS:
 		return
 	_last_hash_rx[sender] = _now()
-	state_hash_received.emit(sender, value)
+	state_hash_received.emit(sender, value, tick)
 
 # =====================================================================
 # Incoming RPCs — server → client (engine-enforced authority sender)

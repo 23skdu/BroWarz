@@ -1063,6 +1063,31 @@ func test_submerged_immunity_turret_matrix_and_worker_repair_roles():
 	eng._physics_process(1.0)
 	assert_gt(int(patient.hp), hp_before, "engineerbot must auto-repair via live tick")
 
+func test_tick_tagged_hash_compare_and_deterministic_eel_roll():
+	var game := _new_game()
+	var tick: int = game._match_tick()
+	var local: int = game.compute_match_checksum()
+	game.record_state_hash(tick, local)
+	var desyncs_before: int = game.desync_count
+	# Equal-tick match: no desync. Equal-tick mismatch: desync counted.
+	game._on_remote_state_hash(2, local, tick)
+	assert_eq(game.desync_count, desyncs_before)
+	game._on_remote_state_hash(2, local ^ 0xFF, tick)
+	assert_eq(game.desync_count, desyncs_before + 1)
+	# Unknown (future) tick: ignored rather than compared to the present.
+	game._on_remote_state_hash(2, 123456789, tick + 9999)
+	assert_eq(game.desync_count, desyncs_before + 1)
+	# Legacy untagged calls still compare against current state.
+	game._on_remote_state_hash(2, local ^ 0xFF)
+	assert_eq(game.desync_count, desyncs_before + 2)
+	# Eel roll is a pure function of (net_id, tick60) and fires sometimes.
+	assert_eq(game._eel_roll(7, 12345), game._eel_roll(7, 12345))
+	var hits := 0
+	for t in range(20000):
+		if game._eel_roll(7, t):
+			hits += 1
+	assert_between(hits, 1, 60)
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

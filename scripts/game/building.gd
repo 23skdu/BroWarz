@@ -19,6 +19,7 @@ var _last_queue_text: String = "__init__"
 var _last_draw_selected: bool = false
 var _last_draw_turret: float = -999.0
 var _last_draw_prog: float = -1.0
+var _spawn_counter: int = 0
 
 @onready var body = $Body
 @onready var sprite: Sprite2D = $Sprite
@@ -180,7 +181,15 @@ func _spawn_unit(uid: String) -> void:
 		s.range_px = 200.0
 		s.unit_class = 0
 	u.setup(s, team)
-	var offset := Vector2(randf_range(36.0, 56.0), randf_range(-24.0, 24.0))
+	# Deterministic spawn offset from (instance, spawn counter) — the old
+	# global randf_range made peer spawn positions diverge by construction.
+	_spawn_counter += 1
+	var seed_v := float(get_instance_id() * 31 + _spawn_counter * 7919)
+	var fa := absf(sin(seed_v * 12.9898) * 43758.5453)
+	fa = fa - floor(fa)
+	var fb := absf(sin(seed_v * 78.233) * 12543.21)
+	fb = fb - floor(fb)
+	var offset := Vector2(36.0 + 20.0 * fa, -24.0 + 48.0 * fb)
 	if team == 1:
 		offset = - offset
 	u.global_position = global_position + offset

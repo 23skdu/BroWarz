@@ -900,9 +900,31 @@ func _on_bark_subtitle(text: String) -> void:
 
 ## Deterministic snapshot checksum for live P2P desync detection and the
 ## in-game Lockstep Verification dialog.
+func _match_tick() -> int:
+	return int(elapsed_time * 20.0)
+
+## Deterministic eel-hazard roll: integer hash of (net_id, tick60).
+## Pure function of stable inputs — no global RNG, no frame-rate skew.
+func _eel_roll(net_id: int, tick60: int) -> bool:
+	var h: int = (net_id * 2654435761 + tick60 * 40503) & 0x7FFFFFFF
+	h = ((h ^ (h >> 13)) * 1274126177) & 0x7FFFFFFF
+	return (h % 100000) < 80
+
+## Record a locally computed hash under its tick so equal-tick remote
+## hashes can be compared like-for-like (the old untagged comparison
+## compared the sender's past against the receiver's present and
+## guaranteed false desync warnings).
+var _hash_by_tick: Dictionary = {}
+
+func record_state_hash(tick: int, value: int) -> void:
+	_hash_by_tick[tick] = value
+	while _hash_by_tick.size() > 600:
+		var oldest: int = _hash_by_tick.keys().min()
+		_hash_by_tick.erase(oldest)
+
 func compute_match_checksum() -> int:
 	var gs := GameState.new()
-	gs.tick = int(elapsed_time * 20.0)
+	gs.tick = _match_tick()
 	for pid in _economy_team_ids():
 		gs.resources[pid] = ResourceManager.get_wallet(pid).duplicate()
 	var unit_records: Array = []
@@ -911,7 +933,8 @@ func compute_match_checksum() -> int:
 			unit_records.append({
 				"net_id": int(u.net_id), "id": u.stats.id, "team": int(u.team),
 				"x": roundi(u.global_position.x), "y": roundi(u.global_position.y),
-				"hp": int(u.hp),
+				"hp": int(u.hp), "faction": int(u.faction),
+				"cooling": bool(u.attack_timer > 0.0),
 			})
 	unit_records.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["net_id"]) < int(b["net_id"]))
 	gs.units = unit_records
@@ -922,6 +945,8 @@ func compute_match_checksum() -> int:
 				"id": b.stats.id, "team": int(b.team),
 				"x": roundi(b.global_position.x), "y": roundi(b.global_position.y),
 				"hp": int(b.hp),
+				"queue_size": int(b.production_queue.size()) if "production_queue" in b else 0,
+				"has_rally": bool(b.has_rally) if "has_rally" in b else false,
 			})
 	bld_records.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a["x"]) != int(b["x"]):
@@ -931,15 +956,26 @@ func compute_match_checksum() -> int:
 	gs.buildings = bld_records
 	return gs.checksum()
 
-func _on_remote_state_hash(peer_id: int, remote_hash: int) -> void:
+func _on_remote_state_hash(peer_id: int, remote_hash: int, tick: int = -1) -> void:
 	var local_hash := compute_match_checksum()
 	last_state_checksum = local_hash
-	if remote_hash != local_hash:
+	var expected: int = local_hash
+	if tick >= 0:
+		if not _hash_by_tick.has(tick):
+			# Stale/future tick we never recorded: comparing against the
+			# present state would be meaningless, so ignore this sample.
+			_refresh_lockstep_status(local_hash)
+			return
+		expected = int(_hash_by_tick[tick])
+	if remote_hash != expected:
 		desync_count += 1
 		if is_instance_valid(status_label):
 			status_label.text = "Desync warning vs peer %d (local 0x%X != remote 0x%X)" % [
-				peer_id, local_hash, remote_hash,
+				peer_id, expected, remote_hash,
 			]
+	_refresh_lockstep_status(local_hash)
+
+func _refresh_lockstep_status(local_hash: int) -> void:
 	if is_instance_valid(lockstep_dialog):
 		lockstep_dialog.refresh_live_status(local_hash, desync_count)
 
@@ -3114,6 +3150,7 @@ func _reset_match_transients() -> void:
 	nuke_cooldown = 0.0
 	laser_cooldowns.clear()
 	nuke_cooldowns.clear()
+	_hash_by_tick.clear()
 	economy_timer = 0.0
 	ai_timer = 0.0
 	ai_tactical_state = "rally"
@@ -3412,7 +3449,9 @@ func _process(delta):
 		if _checksum_timer >= 3.0:
 			_checksum_timer = 0.0
 			last_state_checksum = compute_match_checksum()
-			NetworkManager.broadcast_hash(last_state_checksum)
+			var now_tick := _match_tick()
+			record_state_hash(now_tick, last_state_checksum)
+			NetworkManager.broadcast_hash(last_state_checksum, now_tick)
 
 	# Economy 1s tick
 	economy_timer += delta
@@ -3431,10 +3470,12 @@ func _process(delta):
 			ai_timer = 0.0
 			_run_skirmish_ai_turn()
 
-	# Hovercraft eel hazard
+	# Hovercraft eel hazard: deterministic per-unit roll keyed by net_id
+	# and the 60 Hz tick, replacing the frame-rate-dependent global
+	# randf() (same ~0.08% per tick, but peer-reproducible).
 	for u in units_container.get_children():
 		if is_instance_valid(u) and not u.is_exploding and u.stats and u.stats.id == "hovercraft":
-			if u.eel_timer <= 0.0 and randf() < 0.0008:
+			if u.eel_timer <= 0.0 and _eel_roll(int(u.net_id), int(elapsed_time * 60.0)):
 				u.trigger_eels()
 				if is_instance_valid(status_label):
 					status_label.text = "My Hovercraft is full of eels!"
