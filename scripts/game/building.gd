@@ -20,6 +20,12 @@ var _last_draw_selected: bool = false
 var _last_draw_turret: float = -999.0
 var _last_draw_prog: float = -1.0
 var _spawn_counter: int = 0
+## Timed construction (opt-in at placement via game._spawn_building_by_id):
+## while true the building is inert — no production, turret fire, power,
+## bonuses or vision — but it occupies its tiles and can be damaged.
+var constructing: bool = false
+var construction_total: float = 0.0
+var construction_start: float = 0.0
 
 @onready var body = $Body
 @onready var sprite: Sprite2D = $Sprite
@@ -38,6 +44,9 @@ func setup(s: BuildingStats, t: int) -> void:
 	stats = s
 	team = t
 	hp = s.hp
+	constructing = false
+	construction_total = 0.0
+	construction_start = 0.0
 	rally_point = global_position + Vector2(56, 56) if t == 0 else global_position - Vector2(56, 56)
 	_refresh_queue_label()
 	refresh_colorblind()
@@ -87,6 +96,31 @@ func set_rally(pos: Vector2) -> void:
 	rally_point = pos
 	has_rally = true
 
+## 0..1 construction progress against the owning scene's elapsed clock.
+func construction_progress() -> float:
+	if not constructing:
+		return 1.0
+	if construction_total <= 0.0:
+		return 1.0
+	var root := _game_root()
+	var now: float = construction_start + construction_total
+	if root != null and "elapsed_time" in root:
+		now = float(root.elapsed_time)
+	return clampf((now - construction_start) / construction_total, 0.0, 1.0)
+
+## Lazily finish construction when due (elapsed-time driven, so tests
+## that advance game.elapsed_time complete buildings deterministically).
+## Returns true when this call completed the building.
+func _check_construction_complete() -> bool:
+	if not constructing or construction_progress() < 1.0:
+		return false
+	constructing = false
+	var root := _game_root()
+	if root != null and root.has_method("on_building_constructed"):
+		root.on_building_constructed(self)
+	queue_redraw()
+	return true
+
 func _process(delta):
 	fire_flash_timer = maxf(0.0, fire_flash_timer - delta)
 	if is_exploding:
@@ -94,6 +128,11 @@ func _process(delta):
 		queue_redraw()
 		if explode_timer >= 0.75:
 			queue_free()
+		return
+
+	if constructing:
+		_check_construction_complete()
+		queue_redraw()
 		return
 
 	var had_queue := not production_queue.is_empty()
@@ -235,6 +274,8 @@ func _trigger_destruction() -> void:
 	AudioManager.play_sfx("building_explode")
 
 func enqueue_unit(uid: String, build_time: float = -1.0, cost: Dictionary = {}) -> void:
+	if constructing:
+		return
 	var btime := build_time
 	if btime <= 0.0:
 		var s := GameManager.registry.get_unit(uid)
@@ -280,6 +321,11 @@ func _draw():
 		draw_line(Vector2.ZERO, tip, Color(0.85, 0.88, 0.92, 1.0), 3.5)
 		if fire_flash_timer > 0.0:
 			draw_circle(tip, 5.5, Color(1.0, 0.88, 0.3, 0.9))
+	if constructing:
+		var cp := construction_progress()
+		draw_rect(Rect2(-19, 21, 38.0, 6.0), Color(0.05, 0.07, 0.09, 0.8), true)
+		draw_rect(Rect2(-18, 22, 36.0 * cp, 4.0), Color(0.95, 0.75, 0.25, 0.95), true)
+		draw_rect(Rect2(-24, -24, 48, 48), Color(0.95, 0.75, 0.25, 0.35), false, 1.5)
 	if not production_queue.is_empty():
 		var p := Production.current_progress(production_queue)
 		draw_rect(Rect2(-19, 21, 38.0, 6.0), Color(0.05, 0.07, 0.09, 0.8), true)

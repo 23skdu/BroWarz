@@ -25,19 +25,19 @@ func test_live_unit_combat_stealth_emp_repair_and_eel_mechanics():
 	mbt.setup(GameManager.registry.get_unit("mbt"), 0, Faction.Id.FERROCORE)
 	assert_eq(mbt.hp, 462)
 
-	var sapper = unit_scene.instantiate()
+	var sapper = UNIT_SCENE.instantiate()
 	add_child_autofree(sapper)
 	sapper.setup(GameManager.registry.get_unit("sapperbot"), 0, Faction.Id.FERROCORE)
 	assert_almost_eq(sapper.effective_speed(), 135.0 * 1.25, 0.01)
 
 	# 2. Stealth cloak & Vanguard duration bonus (+20%), breaking cloak on attack
-	var stealth = unit_scene.instantiate()
+	var stealth = UNIT_SCENE.instantiate()
 	add_child_autofree(stealth)
 	stealth.setup(GameManager.registry.get_unit("stealthbot"), 0, Faction.Id.VANGUARD)
 	assert_true(stealth.is_cloaked())
 	assert_almost_eq(stealth.cloak_timer, 12.0, 0.01)
 
-	var enemy_rifle = unit_scene.instantiate()
+	var enemy_rifle = UNIT_SCENE.instantiate()
 	add_child_autofree(enemy_rifle)
 	enemy_rifle.setup(GameManager.registry.get_unit("riflebot"), 1, Faction.Id.AERODYNE)
 	enemy_rifle.global_position = Vector2(32, 32)
@@ -48,7 +48,7 @@ func test_live_unit_combat_stealth_emp_repair_and_eel_mechanics():
 	assert_true(enemy_rifle.hp < pre_hp)
 
 	# 3. AWACS EMP weapon disables enemy unit (1.5x duration against unarmored/light)
-	var awacs = unit_scene.instantiate()
+	var awacs = UNIT_SCENE.instantiate()
 	add_child_autofree(awacs)
 	awacs.setup(GameManager.registry.get_unit("awacs"), 0, Faction.Id.AERODYNE)
 	awacs._perform_attack(enemy_rifle)
@@ -59,7 +59,7 @@ func test_live_unit_combat_stealth_emp_repair_and_eel_mechanics():
 	mbt.global_position = Vector2(50, 50)
 	mbt.take_damage(40.0)
 	var damaged_hp: int = mbt.hp
-	var medic = unit_scene.instantiate()
+	var medic = UNIT_SCENE.instantiate()
 	add_child_autofree(medic)
 	medic.setup(GameManager.registry.get_unit("medicbot"), 0, Faction.Id.FERROCORE)
 	medic.global_position = Vector2(64, 50)
@@ -67,14 +67,14 @@ func test_live_unit_combat_stealth_emp_repair_and_eel_mechanics():
 	assert_true(mbt.hp > damaged_hp)
 
 	# 5. Hovercraft eel hazard disables hovercraft for 5 seconds
-	var hover = unit_scene.instantiate()
+	var hover = UNIT_SCENE.instantiate()
 	add_child_autofree(hover)
 	hover.setup(GameManager.registry.get_unit("hovercraft"), 0, Faction.Id.PELAGIC)
 	hover.trigger_eels()
 	assert_almost_eq(hover.eel_timer, 5.0, 0.01)
 
 	# 6. Amphibious Landing Craft embark & disembark + Cloud effects on Air Units
-	var lc = unit_scene.instantiate()
+	var lc = UNIT_SCENE.instantiate()
 	add_child_autofree(lc)
 	lc.setup(GameManager.registry.get_unit("landing_craft"), 0, Faction.Id.PELAGIC)
 	lc.global_position = Vector2(80, 80)
@@ -86,7 +86,7 @@ func test_live_unit_combat_stealth_emp_repair_and_eel_mechanics():
 	assert_true(sapper.visible)
 
 	# 7. Drifting cloud affects Fighter Drone speed & combat modifiers while ground units ignore clouds
-	var fighter = unit_scene.instantiate()
+	var fighter = UNIT_SCENE.instantiate()
 	add_child_autofree(fighter)
 	fighter.setup(GameManager.registry.get_unit("fighter_drone"), 0, Faction.Id.AERODYNE)
 	fighter.global_position = Vector2(120, 120)

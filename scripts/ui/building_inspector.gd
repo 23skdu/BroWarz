@@ -175,6 +175,20 @@ func inspect(building: Node2D, power_eff: float = 1.0) -> void:
 	var rally_str := " | Rally: (%.0f, %.0f)" % [r_pos.x, r_pos.y] if has_r else " | Rally: default"
 	stats_label.text = "%s%s%s" % [pwr_str, radar_str, rally_str]
 
+	var under_construction := bool(building.get("constructing"))
+	if under_construction:
+		var pct := 0.0
+		if building.has_method("construction_progress"):
+			pct = float(building.call("construction_progress")) * 100.0
+		stats_label.text = "Under construction (%.0f%%) — systems offline" % pct
+		queue_label.text = "Constructing…"
+		queue_bar.value = pct
+		cancel_btn.disabled = true
+		train_grid.visible = false
+		demolish_btn.disabled = bs.is_hq
+		return
+	train_grid.visible = true
+
 	var queue: Array = building.get("production_queue")
 	if queue.is_empty():
 		queue_label.text = "Queue: idle"

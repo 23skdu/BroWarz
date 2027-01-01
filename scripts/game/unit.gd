@@ -531,6 +531,8 @@ func _auto_repair_allies(delta: float) -> void:
 		for b in get_tree().get_nodes_in_group("buildings"):
 			if not is_instance_valid(b) or not GameManager.is_allied(team, int(b.team)) or ("is_exploding" in b and b.is_exploding):
 				continue
+			if ("constructing" in b and b.constructing):
+				continue
 			if b.stats and Repair.can_repair(b.hp, b.stats.hp) and global_position.distance_to(b.global_position) <= 110.0:
 				var b_amt := int(ceil(Repair.repair_amount(rate, delta)))
 				b.hp = mini(b.stats.hp, b.hp + b_amt)
@@ -548,6 +550,8 @@ func _try_capture_enemy_building(delta: float) -> void:
 		if not is_instance_valid(b) or GameManager.is_allied(team, int(b.team)) or ("is_exploding" in b and b.is_exploding):
 			continue
 		if b.stats == null or not UnitRegistry.is_production_building(b.stats.id):
+			continue
+		if "constructing" in b and b.constructing:
 			continue
 		if b.hp > int(float(b.stats.hp) * 0.5) or global_position.distance_to(b.global_position) > 44.0:
 			continue

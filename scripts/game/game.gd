@@ -977,6 +977,7 @@ func compute_match_checksum() -> int:
 				"x": roundi(b.global_position.x), "y": roundi(b.global_position.y),
 				"hp": int(b.hp),
 				"queue_size": int(b.production_queue.size()) if "production_queue" in b else 0,
+				"constructing": bool(b.get("constructing")) if "constructing" in b else false,
 				"has_rally": bool(b.has_rally) if "has_rally" in b else false,
 			})
 	bld_records.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
@@ -1313,7 +1314,7 @@ func _spawn_unit_by_id(uid: String, pos: Vector2, team: int) -> Node2D:
 		record_match_stat(team, "units_trained", 1)
 	return u
 
-func _spawn_building_by_id(bid: String, pos: Vector2, team: int) -> Node2D:
+func _spawn_building_by_id(bid: String, pos: Vector2, team: int, constructing: bool = false) -> Node2D:
 	var b = preload("res://scenes/building.tscn").instantiate()
 	var s: BuildingStats = GameManager.registry.get_building(bid)
 	if s == null:
@@ -1329,10 +1330,46 @@ func _spawn_building_by_id(bid: String, pos: Vector2, team: int) -> Node2D:
 		bbody.color = Faction.colorblind_color_of(bf, SettingsManager.colorblind_palette(), variant)
 	b.global_position = pos
 	add_child(b)
-	GameManager.register_fort_block(b)
+	if constructing:
+		b.constructing = true
+		b.construction_total = float(s.build_time)
+		b.construction_start = elapsed_time
+	else:
+		# Fortification blocks only register once the structure stands.
+		GameManager.register_fort_block(b)
 	if _stats_recording:
 		record_match_stat(team, "buildings_built", 1)
 	return b
+
+## True when `b` is finished constructing (lazily completing it first
+## when its elapsed-time budget has expired). Completed/test spawns and
+## nulls count as constructed.
+func _is_constructed(b: Node2D) -> bool:
+	if b == null or not is_instance_valid(b):
+		return true
+	if not bool(b.get("constructing")):
+		return true
+	if b.has_method("_check_construction_complete"):
+		b._check_construction_complete()
+	return not bool(b.get("constructing"))
+
+func _team_has_completed_building(team: int, bid: String) -> bool:
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and not b.is_exploding and int(b.team) == team and b.stats != null and String(b.stats.id) == bid:
+			if _is_constructed(b):
+				return true
+	return false
+
+## Construction finished: grant economy bonuses and fortification blocks
+## that were deferred while the building was under construction.
+func on_building_constructed(b: Node2D) -> void:
+	if not is_instance_valid(b):
+		return
+	_apply_building_bonus(b, true)
+	GameManager.register_fort_block(b)
+	if b.stats != null and b.stats.id == "extractor" and not building_bonuses.has(b.get_instance_id()) \
+			and int(b.team) == GameManager.local_team and is_instance_valid(status_label):
+		status_label.text = "Extractor built away from a deposit: no collection bonus or payout."
 
 func _world_mouse_pos(screen_pos: Vector2) -> Vector2:
 	if camera == null:
@@ -1811,6 +1848,8 @@ func _capture_with_workers(team: int, units: Array, world_pos: Vector2) -> bool:
 		if is_instance_valid(status_label) and team == GameManager.local_team:
 			status_label.text = "Only damaged production buildings can be captured"
 		return false
+	if not _is_constructed(target):
+		return false
 	var ordered := 0
 	for u in units:
 		if not is_instance_valid(u) or u.stats == null or not UnitRegistry.is_worker_unit(u.stats.id):
@@ -1994,11 +2033,11 @@ func apply_command(cmd: Dictionary, internal: bool = false) -> bool:
 				if is_instance_valid(status_label):
 					status_label.text = "Research Strategic Uplinks (Orbital & Nuke) first"
 				return false
-			if ctype == "laser" and _count_team_buildings(team, "orbital_uplink") < 1:
+			if ctype == "laser" and not _team_has_completed_building(team, "orbital_uplink"):
 				if is_instance_valid(status_label):
 					status_label.text = "Build an Orbital Laser Uplink first"
 				return false
-			if ctype == "nuke" and _count_team_buildings(team, "silo") < 1 and not _team_has_ballistic_sub(team):
+			if ctype == "nuke" and not _team_has_completed_building(team, "silo") and not _team_has_ballistic_sub(team):
 				if is_instance_valid(status_label):
 					status_label.text = "Build a Nuclear Silo first"
 				return false
@@ -2113,7 +2152,7 @@ func _train_unit_for_team(team: int, uid: String) -> bool:
 	var producer: Node2D = null
 	var best_q_len := 999999
 	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and b.team == team and b.stats != null:
+		if is_instance_valid(b) and not b.is_exploding and b.team == team and b.stats != null and _is_constructed(b):
 			if String(b.stats.id) in valid_producers and b.has_method("enqueue_unit"):
 				var q_len: int = b.production_queue.size() if "production_queue" in b else 0
 				if q_len < best_q_len:
@@ -2280,6 +2319,8 @@ func _nearest_live_deposit(pos: Vector2) -> Dictionary:
 
 func _bonus_for_building(b: Node2D) -> Dictionary:
 	if not is_instance_valid(b) or b.stats == null:
+		return {}
+	if not _is_constructed(b):
 		return {}
 	var team := int(b.team)
 	if b.stats.id == "extractor":
@@ -2665,16 +2706,19 @@ func _build_structure_for_team(team: int, bid: String, world_pos: Vector2 = Vect
 	# invisible occupancy behind for later placement checks.
 	if reserve_origin.x >= 0 and reserve_origin.y >= 0:
 		Placement.occupy(occupied_tiles, bs.footprint, reserve_origin)
-	var placed := _spawn_building_by_id(bid, target_pos, team)
-	_apply_building_bonus(placed, true)
-	if bid == "extractor" and not building_bonuses.has(placed.get_instance_id()) and team == GameManager.local_team and is_instance_valid(status_label):
-		status_label.text = "Extractor built away from a deposit: no collection bonus or payout."
+	# Placed buildings construct over build_time seconds (elapsed-driven);
+	# bonuses/fort blocks land in on_building_constructed. Tiles are
+	# already reserved above so the site stays blocked meanwhile.
+	var placed := _spawn_building_by_id(bid, target_pos, team, true)
+	if team == GameManager.local_team and is_instance_valid(status_label):
+		status_label.text = "Constructing %s (%.1fs)..." % [bs.display_name, float(bs.build_time)]
 	return true
 
 func _team_has_research_lab(team: int) -> bool:
 	for b in get_tree().get_nodes_in_group("buildings"):
 		if is_instance_valid(b) and not b.is_exploding and b.team == team and b.stats and b.stats.id == "research_lab":
-			return true
+			if _is_constructed(b):
+				return true
 	return false
 
 func team_has_tech(team: int, node_id: String) -> bool:
@@ -2951,6 +2995,8 @@ func _refresh_team_fog(team: int) -> FogOfWar:
 func _building_vision_px(b: Node2D, team: int) -> float:
 	if not is_instance_valid(b) or b.stats == null:
 		return 80.0
+	if not _is_constructed(b):
+		return 0.0
 	if b.stats.radar_range <= 0.0:
 		return 80.0
 	return b.stats.radar_range * clampf(get_team_power_efficiency(team), 0.0, 1.0)
@@ -3077,7 +3123,7 @@ func _building_at(pos: Vector2) -> Node2D:
 func get_team_power_summary(team: int) -> Dictionary:
 	var bids: Array = []
 	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not ("is_exploding" in b and b.is_exploding) and b.team == team and b.stats:
+		if is_instance_valid(b) and not ("is_exploding" in b and b.is_exploding) and b.team == team and b.stats and _is_constructed(b):
 			bids.append(b.stats.id)
 	return Power.team_power_summary(bids)
 
@@ -3148,7 +3194,7 @@ func _harvest_deposits(delta: float) -> void:
 		var collector_team := -1
 		var pos: Vector2 = rd["pos"]
 		for b in get_tree().get_nodes_in_group("buildings"):
-			if not is_instance_valid(b) or b.is_exploding or b.stats == null or b.stats.id != "extractor":
+			if not is_instance_valid(b) or b.is_exploding or b.stats == null or b.stats.id != "extractor" or not _is_constructed(b):
 				continue
 			if b.global_position.distance_to(pos) <= 112.0:
 				collector_team = int(b.team)
@@ -3218,13 +3264,17 @@ func quicksave_match(path: String = "user://saves/quicksave.bws") -> Error:
 			gs.units.append(rec)
 	for b in get_tree().get_nodes_in_group("buildings"):
 		if is_instance_valid(b) and not b.is_exploding and b.stats:
-			gs.buildings.append({
+			var brec := {
 				"id": b.stats.id, "team": b.team, "x": b.global_position.x,
 				"y": b.global_position.y, "hp": b.hp,
 				"queue": b.production_queue.duplicate(true),
 				"rally_x": b.rally_point.x, "rally_y": b.rally_point.y,
 				"has_rally": b.has_rally,
-			})
+			}
+			if bool(b.get("constructing")):
+				brec["constructing"] = true
+				brec["construction_elapsed"] = clampf(elapsed_time - float(b.get("construction_start")), 0.0, float(b.get("construction_total")))
+			gs.buildings.append(brec)
 	var rates: Dictionary = {}
 	var base_rates: Dictionary = {}
 	var power_efficiency: Dictionary = {}
@@ -3565,6 +3615,13 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 		var b := _spawn_building_by_id(bid, pos, int(rec.get("team", 0)))
 		b.hp = clampi(int(rec.get("hp", b.hp)), 1, b.stats.hp)
 		b.production_queue = (rec.get("queue", []) as Array).duplicate(true)
+		if bool(rec.get("constructing", false)):
+			b.constructing = true
+			b.construction_total = float(b.stats.build_time)
+			var saved_elapsed := float(rec.get("construction_elapsed", 0.0))
+			b.construction_start = float(sg.settings.get("elapsed_time", elapsed_time)) - saved_elapsed
+			# Fortification blocks re-register on completion, not while building.
+			GameManager.unregister_fort_block(b)
 		b.rally_point = Vector2(float(rec.get("rally_x", pos.x)), float(rec.get("rally_y", pos.y)))
 		b.has_rally = bool(rec.get("has_rally", false))
 		if b.has_method("_refresh_queue_label"):
@@ -3755,7 +3812,7 @@ func _visible_enemy_buildings(team: int) -> Array:
 func _team_available_producers(team: int) -> Array:
 	var out: Array = []
 	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and int(b.team) == team and b.stats != null:
+		if is_instance_valid(b) and not b.is_exploding and int(b.team) == team and b.stats != null and _is_constructed(b):
 			if b.has_method("enqueue_unit") and not out.has(String(b.stats.id)):
 				out.append(String(b.stats.id))
 	return out
@@ -4709,7 +4766,7 @@ func _check_win():
 	for team in GameManager.teams:
 		all_sides[_alliance_side_key(int(team))] = true
 	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and b.stats and production_ids.has(b.stats.id):
+		if is_instance_valid(b) and not b.is_exploding and b.stats and production_ids.has(b.stats.id) and _is_constructed(b):
 			alive_sides[_alliance_side_key(int(b.team))] = true
 	if alive_sides.size() == 1 and all_sides.size() > 1:
 		var winning_side: String = alive_sides.keys()[0]

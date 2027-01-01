@@ -54,6 +54,7 @@ func checksum() -> int:
 		h = _mix(h, int(b.get("team", 0)) * 13 + int(round(float(b.get("x", 0)))) * 5)
 		h = _mix(h, int(round(float(b.get("y", 0)))) * 7 + int(b.get("hp", 0)) * 19)
 		h = _mix(h, int(b.get("queue_size", 0)) * 23 + (13 if bool(b.get("has_rally", false)) else 0))
+		h = _mix(h, 424243 if bool(b.get("constructing", false)) else 77777)
 	return h
 
 static func _mix(h: int, v: int) -> int:

@@ -90,7 +90,7 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **D2. Map editor completion:** size selection on New, clamped camera pan (via CameraBounds), dirty-confirm on Main-Menu exit and test-play, no-op undo suppression (flood fill / fill-all / marker placement), both-axis mirror HQ pairing (per-corner team mapping), dedicated editor tests.
 - [x] **D3. Cost-aware live pathing:** `HexGrid.hex_path` gains an optional terrain-cost callable fed by `MapData.movement_cost`; unreachable goals no longer beeline through impassable terrain.
 - [x] **D4. Unit separation:** soft push-apart from spatial neighbours while moving.
-- [ ] **D5. Timed construction phase:** buildings placed via commands construct over `BuildingStats.build_time` (opt-in at placement; starters/quickload/tests spawn completed), gated out of production/power/bonuses/research/strategic/vision until complete, persisted in saves.
+- [x] **D5. Timed construction phase:** buildings placed via commands construct over `BuildingStats.build_time` (opt-in at placement; starters/quickload/tests spawn completed), gated out of production/power/bonuses/research/strategic/vision until complete, persisted in saves.
 - [x] **D6. Fog/LOS performance:** per-turn team-fog caching shared across the AI-turn visibility callers.
 - [ ] **D7. Tick-scheduled network commands:** host stamps `exec_tick = host tick + input delay`; every peer applies commands from a pending queue drained in `_process` (SP unchanged), with the sanitizer preserving the stamp.
 - [ ] **D8. WebRTC manual signaling:** `webrtc_manual` transport with copy/paste SDP/ICE exchange over the lobby UI (2-peer mesh), reusing the existing poll/promote/fallback path.

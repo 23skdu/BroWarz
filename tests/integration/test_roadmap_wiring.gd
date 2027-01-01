@@ -100,6 +100,17 @@ func test_fortification_command_requires_worker_and_registers_block():
 		"target_x": target.x, "target_y": target.y,
 	}))
 	assert_eq(_count_buildings(game, "wall", 0), before + 1)
+	# Timed construction: the wall stands (tiles reserved) but its movement
+	# block only registers once construction completes (wall build_time 2s).
+	var wall: Node2D = null
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and b.stats != null and String(b.stats.id) == "wall" and int(b.team) == 0:
+			wall = b
+	assert_not_null(wall)
+	assert_true(bool(wall.constructing))
+	assert_eq(GameManager.fort_blocks.size(), 0, "constructing fortifications must not block yet")
+	game.elapsed_time += 2.5
+	assert_true(game._is_constructed(wall))
 	assert_gt(GameManager.fort_blocks.size(), 0)
 
 func test_deposit_harvest_credits_nearby_extractor():
@@ -1366,6 +1377,56 @@ func test_team_fog_cached_once_per_ai_turn():
 	game._ai_turn_serial += 1
 	var tf3: FogOfWar = game._refresh_team_fog_cached(1)
 	assert_true(tf3.is_visible(18, 18), "refreshed fog must include the scout's new tile")
+
+func test_timed_construction_gates_production_and_farm_cap():
+	var game := _new_game()
+	var hq: Node2D = game._find_team_hq(0)
+	var wallet := ResourceManager.get_wallet(0)
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		wallet[res] = 5000
+	# Build a farm by command: constructing, cap not yet raised.
+	var farm_tile: Vector2i = game._find_free_build_tile(0, "farm", Vector2i(2, 2), hq.global_position)
+	assert_gt(farm_tile.x, 0)
+	var farm_pos := Vector2(float(farm_tile.x) * 16.0 + 16.0, float(farm_tile.y) * 16.0 + 16.0)
+	var cap_before: int = int(ResourceManager.caps.get(0, 20))
+	assert_true(game.apply_command({
+		"type": "build", "team": 0, "id": "farm",
+		"target_x": farm_pos.x, "target_y": farm_pos.y,
+	}))
+	var farm: Node2D = null
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and b.stats != null and String(b.stats.id) == "farm" and int(b.team) == 0:
+			farm = b
+	assert_not_null(farm)
+	assert_true(bool(farm.constructing))
+	assert_eq(int(ResourceManager.caps.get(0, 20)), cap_before, "cap bonus lands only on completion")
+	farm.enqueue_unit("riflebot")
+	assert_eq(farm.production_queue.size(), 0, "constructing buildings cannot queue production")
+	# Elapsed-time completion (farm build_time 4.5s) via the lazy check.
+	game.elapsed_time += 5.0
+	assert_true(game._is_constructed(farm))
+	assert_eq(int(ResourceManager.caps.get(0, 20)), cap_before + 8)
+	# Save roundtrip preserves an in-progress build.
+	var tile2: Vector2i = game._find_free_build_tile(0, "farm", Vector2i(2, 2), hq.global_position)
+	assert_gt(tile2.x, 0)
+	var pos2 := Vector2(float(tile2.x) * 16.0 + 16.0, float(tile2.y) * 16.0 + 16.0)
+	assert_true(game.apply_command({
+		"type": "build", "team": 0, "id": "farm",
+		"target_x": pos2.x, "target_y": pos2.y,
+	}))
+	var path := "user://saves/test_construction.bws"
+	assert_eq(game.quicksave_match(path), OK)
+	assert_true(game.quickload_match(path))
+	var restored_farms := 0
+	var restored_constructing := false
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and not b.is_queued_for_deletion() and b.stats != null and String(b.stats.id) == "farm" and int(b.team) == 0:
+			restored_farms += 1
+			if bool(b.get("constructing")):
+				restored_constructing = true
+	assert_eq(restored_farms, 2)
+	assert_true(restored_constructing, "in-progress construction must survive quickload")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
