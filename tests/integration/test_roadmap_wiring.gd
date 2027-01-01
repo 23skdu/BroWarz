@@ -1369,6 +1369,7 @@ func test_team_fog_cached_once_per_ai_turn():
 	# Move a team-1 scout far away: within the same turn serial the cached
 	# fog must NOT recompute (same instance, same explored set).
 	var scout: Node2D = game._spawn_unit_by_id("scout_drone", Vector2(300, 300), 1)
+	assert_eq(int(scout.team), 1)
 	var tf2: FogOfWar = game._refresh_team_fog_cached(1)
 	assert_eq(tf2, tf1)
 	var explored_mid: int = 0

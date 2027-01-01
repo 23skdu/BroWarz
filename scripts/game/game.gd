@@ -2712,7 +2712,7 @@ func _build_structure_for_team(team: int, bid: String, world_pos: Vector2 = Vect
 	# Placed buildings construct over build_time seconds (elapsed-driven);
 	# bonuses/fort blocks land in on_building_constructed. Tiles are
 	# already reserved above so the site stays blocked meanwhile.
-	var placed := _spawn_building_by_id(bid, target_pos, team, true)
+	_spawn_building_by_id(bid, target_pos, team, true)
 	if team == GameManager.local_team and is_instance_valid(status_label):
 		status_label.text = "Constructing %s (%.1fs)..." % [bs.display_name, float(bs.build_time)]
 	return true
