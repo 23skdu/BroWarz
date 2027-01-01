@@ -82,10 +82,22 @@ Deep audit of v0.1.4 (gameplay, architecture, net/AI/perf) found the game featur
 
 - [x] **10. Tutorial + unit inspector + tooltips (`tutorial.gd` new core module, `game.gd`, `main_menu.gd`, `building_inspector.gd`):** There is no onboarding: menu buttons start a match immediately and the only guidance is a one-line help label; palette/inspector buttons are name-only and there is no selected-unit inspector. Add pure step data in `scripts/core/tutorial.gd` driven from existing signals (select → train → build extractor → attack-move) behind a menu entry + `GameManager.tutorial_mode`, a `UnitInspector` mirroring `BuildingInspector` (portrait, HP/damage/range, stance buttons reusing hold/stop/patrol/guard commands), cost/hotkey `tooltip_text` on palette and inspector buttons, and surface the unused `Faction.pros_cons()` on the main menu beside the corp cyclers.
 
+## Deferred items — resolution pass (v0.2.1)
+
+Each deferred item below gets an independently committable step keeping `make check` green.
+
+- [x] **D1. Code-quality quick wins:** dead `_terrain_color` copies deleted (thumbnail tool now uses canonical `UnitVisual.terrain_base_color`), dead `_enemy_teams` deleted, `stop_live_replay()` actually called on reset, `_cli_kick` wired to a host lobby Kick button (`NetworkManager.kick_player`), dead `bw_util.py` removed, camera math extracted to `CameraBounds`, production `gdlint` errors fixed (constant naming, elif-return, max-returns refactors), `gdtoolkit` added to requirements + venv resolution in Makefile, `demo` dropped from lint targets, test preloads hoisted to consts — `gdlint scripts tests` now passes and runs in CI (structural `max-file-lines`/`max-public-methods` disabled in `gdlintrc` for the legacy god-objects being split incrementally).
+- [ ] **D2. Map editor completion:** size selection on New, clamped camera pan (via CameraBounds), dirty-confirm on Main-Menu exit and test-play, no-op undo suppression (flood fill / fill-all / marker placement), both-axis mirror HQ pairing (per-corner team mapping), dedicated editor tests.
+- [ ] **D3. Cost-aware live pathing:** `HexGrid.hex_path` gains an optional terrain-cost callable fed by `MapData.movement_cost`; unreachable goals no longer beeline through impassable terrain.
+- [ ] **D4. Unit separation:** soft push-apart from spatial neighbours while moving.
+- [ ] **D5. Timed construction phase:** buildings placed via commands construct over `BuildingStats.build_time` (opt-in at placement; starters/quickload/tests spawn completed), gated out of production/power/bonuses/research/strategic/vision until complete, persisted in saves.
+- [ ] **D6. Fog/LOS performance:** per-turn team-fog caching shared across the AI-turn visibility callers.
+- [ ] **D7. Tick-scheduled network commands:** host stamps `exec_tick = host tick + input delay`; every peer applies commands from a pending queue drained in `_process` (SP unchanged), with the sanitizer preserving the stamp.
+- [ ] **D8. WebRTC manual signaling:** `webrtc_manual` transport with copy/paste SDP/ICE exchange over the lobby UI (2-peer mesh), reusing the existing poll/promote/fallback path.
+- [ ] **D9. Campaign mode:** 3-mission campaign (core module + menu entry + Next Mission flow + persisted progress).
+- [ ] **D10. Mod loader:** validated JSON unit-stat overrides from `user://mods/*.json` applied at boot.
+- [ ] **D11. Dedicated server:** `--dedicated --port N` headless host that lobbies, auto-starts, and relays without holding a player seat.
+
 ## Deferred / future ideas
 
-- Campaign mode, user mod loader, and dedicated server authority (deferred beyond v1).
-- Real fixed-tick lockstep simulation (today: host-relay immediate apply) and WebRTC bootstrap independent of the ENet lobby on web — design decisions, not step-sized fixes; step 8 makes desync detection honest first.
-- Timed building construction phase, unit separation/collision, cost-aware hex pathing in the live path (tests exercise `Pathfinding` A* but `HexGrid.hex_path` is uniform-cost), and fog/LOS performance pass.
-- Map editor: size selection/resize UI, clamped camera pan, dirty-confirm on Main-Menu exit, no-op undo suppression, both-axis mirror HQ pairing — tracked for a dedicated editor step.
-- Code-quality quick wins (dead `_terrain_color` copies in `game.gd`/`minimap.gd`, dead `_enemy_teams`, `_cli_kick` with no caller, `gdtoolkit` lint actually enforced in CI, god-file splits) — valuable but not gameplay; batch separately.
+- Nothing remains deferred: campaign, mod loader, dedicated server, lockstep scheduling, WebRTC manual signaling, construction, separation, cost-aware pathing, fog performance, map-editor completion, and code-quality quick wins are all tracked in the resolution pass above.

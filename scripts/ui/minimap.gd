@@ -174,18 +174,3 @@ func _draw_blip(world_pos: Vector2, sx: float, sy: float, col: Color, radius: fl
 func _is_visible(fog: FogOfWar, world_pos: Vector2, tile_size: float) -> bool:
 	return fog.is_visible(int(world_pos.x / tile_size), int(world_pos.y / tile_size))
 
-func _terrain_color(t: int) -> Color:
-	match t:
-		MapData.Terrain.PLAINS: return Color(0.35, 0.55, 0.25)
-		MapData.Terrain.FOREST: return Color(0.18, 0.40, 0.18)
-		MapData.Terrain.SWAMP: return Color(0.30, 0.35, 0.20)
-		MapData.Terrain.RIVER: return Color(0.20, 0.40, 0.75)
-		MapData.Terrain.SEA: return Color(0.10, 0.25, 0.55)
-		MapData.Terrain.MOUNTAIN: return Color(0.50, 0.50, 0.50)
-		MapData.Terrain.URBAN: return Color(0.45, 0.40, 0.35)
-		MapData.Terrain.ROAD: return Color(0.60, 0.55, 0.40)
-		MapData.Terrain.BRIDGE: return Color(0.60, 0.50, 0.30)
-		MapData.Terrain.WASTELAND: return Color(0.35, 0.20, 0.15)
-		MapData.Terrain.DESERT: return Color(0.76, 0.65, 0.38)
-		MapData.Terrain.HILLS: return Color(0.45, 0.50, 0.28)
-	return Color(0.30, 0.30, 0.30)

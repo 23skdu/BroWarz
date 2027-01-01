@@ -593,6 +593,20 @@ func _cli_match_ready() -> void:
 	_match_ready[sender] = true
 	_if_all_ready_begin_webrtc_or_finish()
 
+## Host-initiated lobby kick (UI entry point). On the host this kicks
+## immediately; elsewhere it asks the host via the validated _cli_kick
+## endpoint, which re-checks host authority and bans the peer's token.
+func kick_player(target: int) -> bool:
+	if target == lobby.host_id or not lobby.has_player(target):
+		return false
+	if is_host():
+		_kick_peer(target, "kicked by host")
+		return true
+	if _has_peer() and state != State.IDLE:
+		_cli_kick.rpc_id(1, target)
+		return true
+	return false
+
 @rpc("any_peer", "call_remote", "reliable")
 func _cli_kick(target: int) -> void:
 	if state != State.HOSTING:
@@ -698,7 +712,7 @@ func _srv_cmd_rejected() -> void:
 	if not _from_server():
 		return
 	# Local sim diverged from the host's verdict; resync comes via hash check.
-	pass
+	return
 
 @rpc("authority", "call_remote", "reliable")
 func _srv_begin_match() -> void:

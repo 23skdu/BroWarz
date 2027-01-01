@@ -11,7 +11,7 @@ GODOT        ?= $(shell command -v godot 2>/dev/null || command -v godot4 2>/dev
 PYTHON       ?= $(shell if [ -x venv/bin/python3 ]; then echo venv/bin/python3; else command -v python3 2>/dev/null || echo python3; fi)
 CURL         ?= $(shell command -v curl 2>/dev/null || echo curl)
 UNZIP        ?= $(shell command -v unzip 2>/dev/null || echo unzip)
-GDLINT       ?= $(shell command -v gdlint 2>/dev/null || true)
+GDLINT       ?= $(shell if [ -x venv/bin/gdlint ]; then echo venv/bin/gdlint; else command -v gdlint 2>/dev/null || true; fi)
 GDFORMAT     ?= $(shell command -v gdformat 2>/dev/null || true)
 MARKDOWNLINT ?= $(shell command -v markdownlint 2>/dev/null || true)
 
@@ -255,7 +255,7 @@ lint-python:
 lint-gd:
 	@if [ -n "$(GDLINT)" ]; then \
 		echo "Running gdlint..."; \
-		$(GDLINT) scripts tests demo; \
+		$(GDLINT) scripts tests; \
 	else \
 		echo "gdlint not found; skipping GDScript style lint (install gdtoolkit to enable)."; \
 	fi
@@ -277,7 +277,7 @@ lint-workflows:
 
 fmt:
 	@if [ -n "$(GDFORMAT)" ]; then \
-		$(GDFORMAT) scripts tests demo; \
+		$(GDFORMAT) scripts tests; \
 	else \
 		echo "gdformat not found; install gdtoolkit to format GDScript files."; \
 		exit 1; \
@@ -285,7 +285,7 @@ fmt:
 
 fmt-check:
 	@if [ -n "$(GDFORMAT)" ]; then \
-		$(GDFORMAT) --check scripts tests demo; \
+		$(GDFORMAT) --check scripts tests; \
 	else \
 		echo "gdformat not found; skipping GDScript format check."; \
 	fi

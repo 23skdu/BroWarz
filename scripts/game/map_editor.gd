@@ -602,10 +602,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					undo()
 				return
-			elif event.keycode == KEY_Y:
+			if event.keycode == KEY_Y:
 				redo()
 				return
-			elif event.keycode == KEY_S:
+			if event.keycode == KEY_S:
 				_save_map()
 				return
 	if event is InputEventMouseButton:

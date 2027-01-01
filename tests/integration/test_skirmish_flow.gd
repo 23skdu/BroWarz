@@ -1,10 +1,13 @@
 # tests/integration/test_skirmish_flow.gd
 extends GutTest
 
+const GAME_SCENE := preload("res://scenes/game.tscn")
+const MAIN_MENU_SCENE := preload("res://scenes/main_menu.tscn")
+
 ## The main menu must expose a logo and wire the skirmish button to the
 ## single-player handler that starts the AI match.
 func test_main_menu_skirmish_button_is_wired():
-	var menu := preload("res://scenes/main_menu.tscn").instantiate()
+	var menu := MAIN_MENU_SCENE.instantiate()
 	add_child_autofree(menu)
 	var button: Button = menu.get_node("MenuPanel/Margin/VBox/Columns/PlayColumn/SkirmishButton")
 	assert_true(button.is_connected("pressed", Callable(menu, "_on_skirmish")))
@@ -24,7 +27,7 @@ func test_main_menu_skirmish_button_is_wired():
 	assert_eq(AudioManager.current_music, "menu")
 
 func test_main_menu_camo_covers_the_full_viewport():
-	var menu := preload("res://scenes/main_menu.tscn").instantiate()
+	var menu := MAIN_MENU_SCENE.instantiate()
 	add_child_autofree(menu)
 	var backdrop: TextureRect = menu.get_node("CamoBackground")
 	assert_eq(backdrop.anchor_right, 1.0)
@@ -36,14 +39,14 @@ func test_main_menu_camo_covers_the_full_viewport():
 	assert_eq(backdrop.stretch_mode, TextureRect.STRETCH_KEEP_ASPECT_COVERED)
 
 func test_main_menu_match_options_are_grouped_together():
-	var menu := preload("res://scenes/main_menu.tscn").instantiate()
+	var menu := MAIN_MENU_SCENE.instantiate()
 	add_child_autofree(menu)
 	var options: VBoxContainer = menu.get_node("MenuPanel/Margin/VBox/Columns/OptionsColumn")
 	for node_name in ["DifficultyButton", "FactionButton", "SpectatorFactionButton", "MapButton", "SoundtrackButton", "SettingsButton", "ReplayButton"]:
 		assert_not_null(options.get_node_or_null(node_name))
 
 func test_main_menu_spectator_faction_selectors_change_both_ai_sides():
-	var menu := preload("res://scenes/main_menu.tscn").instantiate()
+	var menu := MAIN_MENU_SCENE.instantiate()
 	add_child_autofree(menu)
 	var human: int = int(menu.selected_faction)
 	var side_a: int = int(menu.selected_spectator_side_a)
@@ -92,7 +95,7 @@ func _building_count(team: int) -> int:
 
 func test_each_team_starts_with_only_an_hq():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	for team in GameManager.teams:
@@ -106,7 +109,7 @@ func test_each_team_starts_with_only_an_hq():
 
 func test_corvette_deploys_sonar_buoy_that_reveals_only_owner_submarine_contacts():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	var corvette = game._spawn_unit_by_id("corvette", Vector2(500, 500), 0)
@@ -128,7 +131,7 @@ func test_corvette_deploys_sonar_buoy_that_reveals_only_owner_submarine_contacts
 
 func test_powered_radar_reveals_cloaked_contacts():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	var hq = game._find_team_hq(0)
@@ -140,7 +143,7 @@ func test_powered_radar_reveals_cloaked_contacts():
 
 func test_single_player_ai_turn_is_playable():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -174,7 +177,7 @@ func test_single_player_ai_turn_is_playable():
 
 func test_world_mouse_position_respects_camera_zoom():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -191,7 +194,7 @@ func test_world_mouse_position_respects_camera_zoom():
 
 func test_camera_never_zooms_out_past_the_terrain():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -224,7 +227,7 @@ func test_editor_state_does_not_leak_into_skirmish():
 	GameManager.map_type = 3
 	GameManager.current_map = editor_map
 
-	var menu := preload("res://scenes/main_menu.tscn").instantiate()
+	var menu := MAIN_MENU_SCENE.instantiate()
 	add_child_autofree(menu)
 	menu.selected_map_type = 2
 	menu._on_cycle_map()
@@ -234,7 +237,7 @@ func test_editor_state_does_not_leak_into_skirmish():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
 	assert_eq(GameManager.match_mode, GameManager.Mode.SINGLE_PLAYER)
 	assert_eq(GameManager.map_type, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	assert_ne(game.map_data, editor_map)
@@ -242,7 +245,7 @@ func test_editor_state_does_not_leak_into_skirmish():
 
 func test_spawns_are_separated_and_passable():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -262,7 +265,7 @@ func test_spawns_are_separated_and_passable():
 
 func test_ai_holds_rally_during_opening_grace():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -274,7 +277,7 @@ func test_ai_holds_rally_during_opening_grace():
 
 func test_fog_hides_unexplored_tiles_and_enemy_buildings():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	game._update_fog()
@@ -291,7 +294,7 @@ func test_authored_deposits_are_used_in_match():
 	var custom := MapData.new(32, 32)
 	custom.add_deposit(2, 5, 5, 777, 4.0)
 	GameManager.start_single_player(AI.Difficulty.NORMAL, custom, 0, 1, 3)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -312,7 +315,7 @@ func test_spectator_stages_two_ai_sides_with_chosen_factions():
 	assert_false(GameManager.fog_enabled)
 	assert_eq(GameManager.faction_for_team(0), Faction.Id.PELAGIC)
 	assert_eq(GameManager.faction_for_team(1), Faction.Id.VANGUARD)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	var units_a: Array = game._get_team_units(0)
@@ -327,7 +330,7 @@ func test_spectator_stages_two_ai_sides_with_chosen_factions():
 
 func test_spectator_blocks_external_commands_but_allows_ai_internal_orders():
 	GameManager.start_spectator(AI.Difficulty.NORMAL, null, 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	var cmd := {"type": "stop", "team": 0, "unit_ids": [999999]}
@@ -336,7 +339,7 @@ func test_spectator_blocks_external_commands_but_allows_ai_internal_orders():
 
 func test_spectator_runs_both_ai_teams():
 	GameManager.start_spectator(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1, 3)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	for team in [0, 1]:
@@ -357,7 +360,7 @@ func test_spectator_runs_both_ai_teams():
 
 func test_spectator_ai_attacks_sooner_and_dispatches_scouts():
 	GameManager.start_spectator(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	game.elapsed_time = 40.0
@@ -369,7 +372,7 @@ func test_spectator_ai_attacks_sooner_and_dispatches_scouts():
 
 func test_ai_ignores_enemies_hidden_by_fog():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	game.elapsed_time = 80.0
@@ -386,7 +389,7 @@ func test_four_team_economies_are_initialized_and_saved():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(128, 128), 0, 1)
 	GameManager.teams = [0, 1, 2, 3]
 	GameManager.set_diplomacy_state({}, {}, GameManager.teams)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	for team in [0, 1, 2, 3]:
@@ -404,7 +407,7 @@ func test_four_team_economies_are_initialized_and_saved():
 
 func test_game_scene_detaches_from_network_manager_on_exit():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(16, 16), 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child(game)
 	assert_eq(NetworkManager.game_node, game)
 	game.free()
@@ -429,7 +432,7 @@ func test_begin_net_session_clears_stale_team_economies():
 
 func test_player_commands_are_prepared_for_host_sanitizer():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(16, 16), 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	var original_team := GameManager.local_team
 	GameManager.local_team = 2
@@ -448,7 +451,7 @@ func test_player_commands_are_prepared_for_host_sanitizer():
 
 func test_player_commands_record_authoritative_local_team():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(16, 16), 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	var original_team := GameManager.local_team
 	GameManager.local_team = 1
@@ -461,7 +464,7 @@ func test_npc_factions_are_ai_only_and_apply_live_combat_modifiers():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(64, 64), Faction.Id.VESPER, Faction.Id.VESPER, 3)
 	assert_false(Faction.is_npc(GameManager.faction_for_team(0)))
 	assert_eq(GameManager.faction_for_team(1), Faction.Id.VESPER)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -519,7 +522,7 @@ func test_spectator_npc_vs_npc_persists_through_quicksave_and_trains_unique_unit
 	GameManager.start_spectator(AI.Difficulty.NORMAL, MapData.new(64, 64), Faction.Id.VESPER, Faction.Id.GRAVEBOUND, 3)
 	assert_eq(GameManager.faction_for_team(0), Faction.Id.VESPER)
 	assert_eq(GameManager.faction_for_team(1), Faction.Id.GRAVEBOUND)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 
@@ -560,7 +563,7 @@ func test_research_dialog_repopulate_does_not_leak_tree_nodes():
 
 func test_ai_retreat_is_isolated_to_wounded_units_and_does_not_pull_healthy_squad():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, MapData.new(64, 64), 0, 1, 3)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	game.elapsed_time = 90.0
@@ -589,7 +592,7 @@ func test_ai_builds_power_plant_extractors_on_deposits_and_executes_combined_arm
 		custom.add_deposit(t, 12 + t * 2, 10, 1500, 10.0)
 		custom.add_deposit(t, 46 - t * 2, 50, 1500, 10.0)
 	GameManager.start_single_player(AI.Difficulty.HARD, custom, 0, 1, 3)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	var wallet: Dictionary = ResourceManager.get_wallet(1)

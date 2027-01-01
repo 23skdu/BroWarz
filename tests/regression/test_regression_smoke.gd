@@ -1,6 +1,8 @@
 # tests/regression/test_regression_smoke.gd
 extends GutTest
 
+const UNIT_SCENE := preload("res://scenes/unit.tscn")
+
 func test_single_player_ai_skirmish_flow():
 	GameManager.start_single_player(AI.Difficulty.HARD, MapData.new(32, 32), Faction.Id.AERODYNE, Faction.Id.FERROCORE)
 	assert_true(GameManager.match_started)
@@ -17,9 +19,8 @@ func test_live_unit_combat_stealth_emp_repair_and_eel_mechanics():
 	var map := MapData.new(16, 16)
 	GameManager.start_match(map)
 
-	var unit_scene := preload("res://scenes/unit.tscn")
 	# 1. FerroCore Tank HP bonus (+10%) & Sapper speed bonus (+25%)
-	var mbt = unit_scene.instantiate()
+	var mbt = UNIT_SCENE.instantiate()
 	add_child_autofree(mbt)
 	mbt.setup(GameManager.registry.get_unit("mbt"), 0, Faction.Id.FERROCORE)
 	assert_eq(mbt.hp, 462)

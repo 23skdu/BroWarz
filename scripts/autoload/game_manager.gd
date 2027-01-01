@@ -86,33 +86,29 @@ func apply_diplomacy(team: int, action: String, target_team: int) -> bool:
 		return false
 	if not teams.has(team) or not teams.has(target_team):
 		return false
+	var result := false
 	match action:
 		"propose":
-			if is_allied(team, target_team):
-				return false
-			return Alliance.set_proposal(alliance_proposals, team, target_team)
-		"cancel":
-			return Alliance.cancel_proposal(alliance_proposals, team, target_team)
-		"decline":
-			if not Alliance.has_proposal(alliance_proposals, target_team, team):
-				return false
-			return Alliance.cancel_proposal(alliance_proposals, target_team, team)
-		"accept":
-			if not Alliance.has_proposal(alliance_proposals, target_team, team):
-				return false
-			if is_allied(team, target_team):
-				Alliance.cancel_proposal(alliance_proposals, target_team, team)
-				return false
-			var side_a := Alliance.members(alliances, team)
-			var side_b := Alliance.members(alliances, target_team)
-			var changed := Alliance.form(alliances, team, target_team)
-			Alliance.clear_proposals_between(alliance_proposals, side_a, side_b)
-			return changed
-		"break":
 			if not is_allied(team, target_team):
-				return false
-			return Alliance.split(alliances, team, target_team)
-	return false
+				result = Alliance.set_proposal(alliance_proposals, team, target_team)
+		"cancel":
+			result = Alliance.cancel_proposal(alliance_proposals, team, target_team)
+		"decline":
+			if Alliance.has_proposal(alliance_proposals, target_team, team):
+				result = Alliance.cancel_proposal(alliance_proposals, target_team, team)
+		"accept":
+			if Alliance.has_proposal(alliance_proposals, target_team, team):
+				if is_allied(team, target_team):
+					Alliance.cancel_proposal(alliance_proposals, target_team, team)
+				else:
+					var side_a := Alliance.members(alliances, team)
+					var side_b := Alliance.members(alliances, target_team)
+					result = Alliance.form(alliances, team, target_team)
+					Alliance.clear_proposals_between(alliance_proposals, side_a, side_b)
+		"break":
+			if is_allied(team, target_team):
+				result = Alliance.split(alliances, team, target_team)
+	return result
 
 # Sapper fortification movement blocks: Vector2i tile -> {building id: mask}
 var fort_blocks: Dictionary = {}

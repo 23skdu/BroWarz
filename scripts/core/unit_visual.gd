@@ -9,7 +9,7 @@ enum AnimState {IDLE = 0, MOVE = 1, FIRE = 2, HIT = 3, EXPLODE = 4}
 
 const DEFAULT_SPRITE_SIZE: int = 48
 const LOD_ICON_SIZE: int = 24
-const SpatialCellSize: float = 128.0
+const SPATIAL_CELL_SIZE: float = 128.0
 
 static var _shared_texture_cache: Dictionary = {} # "uid:uclass:state:frame:color_hex:size" -> ImageTexture
 static var _canopy_texture_cache: ImageTexture = null
@@ -276,7 +276,7 @@ static func get_cached_unit_texture(
 		_shared_texture_cache[key] = ImageTexture.create_from_image(img)
 	return _shared_texture_cache[key]
 
-static func build_spatial_grid(unit_positions: Array, cell_size: float = SpatialCellSize) -> Dictionary:
+static func build_spatial_grid(unit_positions: Array, cell_size: float = SPATIAL_CELL_SIZE) -> Dictionary:
 	# Spatial hash grid for 500+ unit nearest-neighbor queries: Vector2i(cx, cy) -> Array[int] (indices)
 	var grid: Dictionary = {}
 	var inv := 1.0 / maxf(16.0, cell_size)
@@ -288,7 +288,7 @@ static func build_spatial_grid(unit_positions: Array, cell_size: float = Spatial
 		(grid[cell] as Array).append(i)
 	return grid
 
-static func query_spatial_radius(grid: Dictionary, unit_positions: Array, center: Vector2, radius: float, cell_size: float = SpatialCellSize) -> Array[int]:
+static func query_spatial_radius(grid: Dictionary, unit_positions: Array, center: Vector2, radius: float, cell_size: float = SPATIAL_CELL_SIZE) -> Array[int]:
 	var out: Array[int] = []
 	var inv := 1.0 / maxf(16.0, cell_size)
 	var min_c := Vector2i(int(floor((center.x - radius) * inv)), int(floor((center.y - radius) * inv)))

@@ -87,7 +87,6 @@ This directory contains every runtime, tool, and verification script in the proj
 - `run_tests.gd` — Legacy no-op SceneTree smoke script; GUT is the real test runner.
 - `run_tests.sh` — Legacy no-op shell smoke script kept for the `test-scripts` target.
 - `testing/gut_orphan_guard.gd` — GUT post-run hook that fails the test command when orphaned nodes remain.
-- `bw_util.py` — Minimal `clamp(v, lo, hi)` helper used by the Python unit suite.
 - `check_bg.py` — CI helper verifying faction banner PNGs keep an anti-aliased alpha background.
 - `check_coverage.py` — CI helper failing when a `scripts/core` module lacks a GUT unit-test reference.
 - `check_deadcode.py` — CI helper scanning for duplicate `class_name`s and unreferenced GDScript files.

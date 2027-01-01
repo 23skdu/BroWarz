@@ -1,12 +1,17 @@
 # tests/integration/test_roadmap_wiring.gd
 extends GutTest
 
+const GAME_SCENE := preload("res://scenes/game.tscn")
+const MAIN_MENU_SCENE := preload("res://scenes/main_menu.tscn")
+const LOBBY_SCENE := preload("res://scenes/lobby.tscn")
+const MAP_EDITOR_SCENE := preload("res://scenes/map_editor.tscn")
+
 ## Regression coverage for checked roadmap features that must be wired into
 ## the live game/UI, not merely implemented in pure core modules.
 
 func _new_game() -> Node2D:
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	return game
@@ -197,7 +202,7 @@ func test_replay_records_and_loads_accepted_commands():
 
 func test_map_editor_reports_load_failure_instead_of_generic_status():
 	GameManager.match_mode = GameManager.Mode.MAP_EDITOR
-	var editor = preload("res://scenes/map_editor.tscn").instantiate()
+	var editor = MAP_EDITOR_SCENE.instantiate()
 	add_child_autofree(editor)
 	editor.map_path_edit.text = "user://maps/this_map_does_not_exist.bwm"
 	editor._load_map()
@@ -374,7 +379,7 @@ func test_victory_score_counts_every_building_and_food():
 
 func test_map_editor_blocks_test_play_for_invalid_map():
 	GameManager.match_mode = GameManager.Mode.MAP_EDITOR
-	var editor = preload("res://scenes/map_editor.tscn").instantiate()
+	var editor = MAP_EDITOR_SCENE.instantiate()
 	add_child_autofree(editor)
 	editor.map_data = MapData.new(4, 4)
 	editor._test_play_map()
@@ -512,7 +517,7 @@ func test_coop_match_state_survives_quicksave_and_load():
 
 func test_lobby_exposes_host_only_coop_controls():
 	NetworkManager.leave()
-	var lobby_ui := preload("res://scenes/lobby.tscn").instantiate()
+	var lobby_ui := LOBBY_SCENE.instantiate()
 	add_child_autofree(lobby_ui)
 	var bindings := {
 		"CoopButton": "_on_coop_pressed",
@@ -526,7 +531,7 @@ func test_lobby_exposes_host_only_coop_controls():
 		assert_true(button.is_connected("pressed", Callable(lobby_ui, bindings[node_name])))
 
 func _new_game_without_staging() -> Node2D:
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	return game
@@ -568,7 +573,7 @@ func test_building_inspector_displays_selected_building_and_dispatches_commands(
 	assert_true(barracks.is_exploding)
 
 func test_lockstep_dialog_runs_live_soak_and_tracks_desync_checksums():
-	var menu := preload("res://scenes/main_menu.tscn").instantiate()
+	var menu := MAIN_MENU_SCENE.instantiate()
 	add_child_autofree(menu)
 	var lockstep_btn: Button = menu.get_node_or_null("MenuPanel/Margin/VBox/Columns/OptionsColumn/LockstepButton") as Button
 	assert_not_null(lockstep_btn)
@@ -711,7 +716,7 @@ func test_patrol_guard_formations_and_nuke_early_warning():
 
 func test_map_editor_three_pane_flood_fill_mirror_undo_redo_and_validation():
 	GameManager.match_mode = GameManager.Mode.MAP_EDITOR
-	var editor = preload("res://scenes/map_editor.tscn").instantiate()
+	var editor = MAP_EDITOR_SCENE.instantiate()
 	add_child_autofree(editor)
 	assert_not_null(editor.workspace_split)
 	assert_not_null(editor.validation_panel)
@@ -778,7 +783,7 @@ func test_chat_surrender_ai_takeover_webrtc_ui_replay_live_and_telemetry():
 	assert_true(telem.text.contains("Dmg: 420"))
 
 	# Lobby exposes WebRTC ICE diagnostics when transport is switched to webrtc.
-	var lobby_ui := preload("res://scenes/lobby.tscn").instantiate()
+	var lobby_ui := LOBBY_SCENE.instantiate()
 	add_child_autofree(lobby_ui)
 	assert_not_null(lobby_ui.ice_box)
 	assert_false(lobby_ui.ice_box.visible)
@@ -1147,7 +1152,7 @@ func test_save_restores_orders_hold_patrol_queue_fog_and_net_ids():
 
 func test_tutorial_objectives_unit_inspector_and_tooltips():
 	GameManager.start_single_player(AI.Difficulty.EASY, null, 0, 1, 2, true)
-	var game: Node2D = preload("res://scenes/game.tscn").instantiate()
+	var game: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game)
 	NetworkManager.attach_game(null)
 	assert_true(GameManager.tutorial_mode)
@@ -1193,7 +1198,7 @@ func test_tutorial_objectives_unit_inspector_and_tooltips():
 	assert_false(GameManager.tutorial_mode)
 
 func test_main_menu_tutorial_button_and_faction_blurb():
-	var menu = preload("res://scenes/main_menu.tscn").instantiate()
+	var menu = MAIN_MENU_SCENE.instantiate()
 	add_child_autofree(menu)
 	var btn: Button = menu.get_node_or_null("MenuPanel/Margin/VBox/Columns/PlayColumn/TutorialButton")
 	assert_not_null(btn)
@@ -1204,6 +1209,23 @@ func test_main_menu_tutorial_button_and_faction_blurb():
 	var before: String = blurb.text
 	menu._on_cycle_faction()
 	assert_ne(String(blurb.text), before)
+
+func test_lobby_kick_button_removes_player_for_host():
+	NetworkManager.leave()
+	NetworkManager.lobby.add_player(1, "Host", "1.2.3.4")
+	NetworkManager.lobby.add_player(2, "Guest", "5.6.7.8")
+	# Simulate the host seat (headless tests have no multiplayer peer).
+	NetworkManager.state = NetworkManager.State.HOSTING
+	var lobby_ui = LOBBY_SCENE.instantiate()
+	add_child_autofree(lobby_ui)
+	lobby_ui._refresh()
+	var kick_btn: Button = lobby_ui.get_node_or_null("VBox/KickBox/Kick_2")
+	assert_not_null(kick_btn, "host must see a kick button for guests")
+	assert_true(NetworkManager.lobby.has_player(2))
+	kick_btn.pressed.emit()
+	assert_false(NetworkManager.lobby.has_player(2), "kick must remove the guest from the lobby")
+	assert_false(NetworkManager.kick_player(1), "the host can never be kicked")
+	NetworkManager.leave()
 
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()

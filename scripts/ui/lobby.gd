@@ -24,6 +24,7 @@ const TRANSPORT_NAMES: Dictionary = {"enet": "ENet", "webrtc": "WebRTC"}
 @onready var leave_btn: Button = $VBox/ButtonsHBox/LeaveButton
 @onready var status: Label = $VBox/StatusLabel
 
+var kick_box: HBoxContainer = null
 var ice_box: VBoxContainer = null
 var stun_edit: LineEdit = null
 var turn_edit: LineEdit = null
@@ -41,6 +42,11 @@ func _ready() -> void:
 	human_faction_btn = _ensure_button("HumanFactionButton", "Your Corp: AeroDyne")
 	ai_difficulty_btn = _ensure_button("AiDifficultyButton", "AI Difficulty: Normal")
 	ai_faction_btn = _ensure_button("AiFactionButton", "AI Corp: Vanguard")
+	kick_box = HBoxContainer.new()
+	kick_box.name = "KickBox"
+	kick_box.add_theme_constant_override("separation", 6)
+	$VBox.add_child(kick_box)
+	$VBox.move_child(kick_box, players_label.get_index() + 1)
 	_build_ice_panel()
 	coop_btn.pressed.connect(_on_coop_pressed)
 	human_faction_btn.pressed.connect(_on_human_faction_pressed)
@@ -87,6 +93,22 @@ func _refresh() -> void:
 			ready_str = "dropped"
 		lines.append("%s  |  team %d  |  %s%s" % [str(rec["name"]), int(rec["team"]) + 1, ready_str, badge])
 	players_label.text = "\n".join(lines) if not lines.is_empty() else "Waiting for players..."
+	if is_instance_valid(kick_box):
+		for child in kick_box.get_children():
+			kick_box.remove_child(child)
+			# queue_free: _refresh can run inside the button's own pressed signal.
+			child.queue_free()
+		if host:
+			for pid in lob.all_ids():
+				if int(pid) == int(lob.host_id):
+					continue
+				var rec2: Dictionary = lob.players[pid]
+				var kick_btn := Button.new()
+				kick_btn.name = "Kick_%d" % int(pid)
+				kick_btn.text = "Kick %s" % str(rec2["name"])
+				var target_id: int = int(pid)
+				kick_btn.pressed.connect(func(): _on_kick_pressed(target_id))
+				kick_box.add_child(kick_btn)
 	map_btn.visible = host
 	teams_btn.visible = host
 	fog_btn.visible = host
@@ -134,6 +156,11 @@ func _refresh() -> void:
 
 func _on_lobby_changed() -> void:
 	_refresh()
+
+func _on_kick_pressed(target_id: int) -> void:
+	if NetworkManager.kick_player(target_id):
+		status.text = "Kick requested for peer %d" % target_id
+		_refresh()
 
 func _on_match_starting() -> void:
 	status.text = "Launching match..."

@@ -5,6 +5,7 @@ const WildlifeRef := preload("res://scripts/core/wildlife.gd")
 const BuildingInspectorRef := preload("res://scripts/ui/building_inspector.gd")
 const UnitInspectorRef := preload("res://scripts/ui/unit_inspector.gd")
 const TutorialRef := preload("res://scripts/core/tutorial.gd")
+const CameraBoundsRef := preload("res://scripts/core/camera_bounds.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -1037,17 +1038,12 @@ func _map_world_size() -> Vector2:
 	return Vector2(float(map_data.width) * TILE_SIZE, float(map_data.height) * TILE_SIZE)
 
 ## Zooming out past this level would expose empty space beyond the terrain.
+## (Math lives in CameraBounds; wrappers keep their historic names.)
 func _min_cover_zoom() -> float:
-	var view := get_viewport_rect().size
-	var world := _map_world_size()
-	if view.x <= 0.0 or view.y <= 0.0 or world.x <= 0.0 or world.y <= 0.0:
-		return 0.45
-	return maxf(0.45, maxf(view.x / world.x, view.y / world.y))
+	return CameraBoundsRef.min_cover_zoom(get_viewport_rect().size, _map_world_size())
 
 func _clamp_camera_zoom(zoom: Vector2) -> Vector2:
-	var minimum := _min_cover_zoom()
-	var maximum := maxf(2.0, minimum)
-	return Vector2(clampf(zoom.x, minimum, maximum), clampf(zoom.y, minimum, maximum))
+	return CameraBoundsRef.clamp_zoom(zoom, get_viewport_rect().size, _map_world_size())
 
 func _apply_camera_bounds() -> void:
 	if camera == null:
@@ -1066,12 +1062,7 @@ func _on_viewport_resized() -> void:
 func _clamp_camera(pos: Vector2) -> Vector2:
 	if map_data == null or camera == null:
 		return pos
-	var world := _map_world_size()
-	var half_view := get_viewport_rect().size * 0.5 / maxf(camera.zoom.x, 0.01)
-	return Vector2(
-		clampf(pos.x, half_view.x, world.x - half_view.x),
-		clampf(pos.y, half_view.y, world.y - half_view.y)
-	)
+	return CameraBoundsRef.clamp_position(pos, _map_world_size(), get_viewport_rect().size, camera.zoom.x)
 
 func toggle_pause() -> void:
 	if pause_panel == null:
@@ -1540,17 +1531,18 @@ func _handle_hotkey(event: InputEventKey) -> void:
 			_set_control_group(grp)
 		return
 	var kc := int(event.keycode)
+	var matched := true
 	match kc:
-		KEY_1: _player_train_unit("riflebot"); return
-		KEY_2: _player_train_unit("rocketbot"); return
-		KEY_3: _player_train_unit("stealthbot"); return
-		KEY_4: _player_train_unit("mbt"); return
-		KEY_5: _player_train_unit("aa_vehicle"); return
-		KEY_6: _player_train_unit("fighter_drone"); return
-		KEY_7: _player_train_unit("hovercraft"); return
-		KEY_X: _cancel_selected_building_queue(); return
-		KEY_F5: quicksave_match(); return
-		KEY_F9: quickload_match(); return
+		KEY_1: _player_train_unit("riflebot")
+		KEY_2: _player_train_unit("rocketbot")
+		KEY_3: _player_train_unit("stealthbot")
+		KEY_4: _player_train_unit("mbt")
+		KEY_5: _player_train_unit("aa_vehicle")
+		KEY_6: _player_train_unit("fighter_drone")
+		KEY_7: _player_train_unit("hovercraft")
+		KEY_X: _cancel_selected_building_queue()
+		KEY_F5: quicksave_match()
+		KEY_F9: quickload_match()
 		KEY_DELETE:
 			if is_instance_valid(selected_building):
 				submit_player_command({
@@ -1558,7 +1550,9 @@ func _handle_hotkey(event: InputEventKey) -> void:
 					"target_x": selected_building.global_position.x,
 					"target_y": selected_building.global_position.y,
 				})
-			return
+		_: matched = false
+	if matched:
+		return
 	if kc == int(SettingsManager.hotkey("cmd_capture")):
 		_enter_target_mode("capture")
 	elif kc == int(SettingsManager.hotkey("cmd_embark")):
@@ -3380,8 +3374,7 @@ func _reset_match_transients() -> void:
 	scorch_marks.clear()
 	pending_nukes.clear()
 	surrender_votes.clear()
-	live_replay_active = false
-	live_replay = null
+	stop_live_replay()
 	_init_particle_pool()
 	_init_match_stats()
 	replay_log = Replay.new()
@@ -4471,14 +4464,6 @@ func _sync_legacy_ai_state(team: int, state: Dictionary) -> void:
 	ai_next_train_time = float(state["next_train_time"])
 	ai_order_until = state["order_until"]
 
-func _enemy_teams(team: int) -> Array:
-	var out: Array = []
-	for value in GameManager.teams:
-		var other := int(value)
-		if other != team and not GameManager.is_allied(team, other) and not out.has(other):
-			out.append(other)
-	return out
-
 func _enemy_units(team: int) -> Array:
 	var out: Array = []
 	for u in units_container.get_children():
@@ -4986,22 +4971,6 @@ func _update_fog() -> void:
 	for b in get_tree().get_nodes_in_group("buildings"):
 		if is_instance_valid(b):
 			b.visible = _node_visible_to_team(team, b, fog)
-
-func _terrain_color(t: int) -> Color:
-	match t:
-		MapData.Terrain.PLAINS: return Color(0.35, 0.55, 0.25)
-		MapData.Terrain.FOREST: return Color(0.18, 0.4, 0.18)
-		MapData.Terrain.SWAMP: return Color(0.3, 0.35, 0.2)
-		MapData.Terrain.RIVER: return Color(0.2, 0.4, 0.75)
-		MapData.Terrain.SEA: return Color(0.1, 0.25, 0.55)
-		MapData.Terrain.MOUNTAIN: return Color(0.5, 0.5, 0.5)
-		MapData.Terrain.URBAN: return Color(0.45, 0.4, 0.35)
-		MapData.Terrain.ROAD: return Color(0.6, 0.55, 0.4)
-		MapData.Terrain.BRIDGE: return Color(0.6, 0.5, 0.3)
-		MapData.Terrain.WASTELAND: return Color(0.35, 0.2, 0.15)
-		MapData.Terrain.DESERT: return Color(0.76, 0.65, 0.38)
-		MapData.Terrain.HILLS: return Color(0.45, 0.50, 0.28)
-	return Color(0.3, 0.3, 0.3)
 
 func _update_terrain_image() -> void:
 	if map_data == null:
