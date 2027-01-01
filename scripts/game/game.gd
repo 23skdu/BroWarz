@@ -334,22 +334,10 @@ func _in_network_match() -> bool:
 	return NetworkManager.is_network_match() or GameManager.match_mode == GameManager.Mode.MULTIPLAYER
 
 func _toggle_pause() -> void:
-	if pause_panel == null:
-		return
-	pause_panel.visible = not pause_panel.visible
-	if _in_network_match():
-		get_tree().paused = false
-		if pause_panel.visible and is_instance_valid(status_label):
-			status_label.text = "Multiplayer pause is local only — the match continues"
-	else:
-		get_tree().paused = pause_panel.visible
-	pending_build_id = ""
-	pending_target_action = ""
+	HudBuilderRef.toggle_pause(self)
 
 func _resume_game() -> void:
-	if pause_panel != null:
-		pause_panel.visible = false
-	get_tree().paused = false
+	HudBuilderRef.resume_game(self)
 
 func _team_building_total(team: int) -> int:
 	return MatchEndServiceRef.team_building_total(self, team)
@@ -417,13 +405,7 @@ func _team_has_completed_building(team: int, bid: String) -> bool:
 	return TeamQueriesRef.team_has_completed_building(self, team, bid)
 
 func on_building_constructed(b: Node2D) -> void:
-	if not is_instance_valid(b):
-		return
-	_apply_building_bonus(b, true)
-	FortRegistryRef.register(GameManager.fort_blocks, b)
-	if b.stats != null and b.stats.id == "extractor" and not building_bonuses.has(b.get_instance_id()) \
-			and int(b.team) == GameManager.local_team and is_instance_valid(status_label):
-		status_label.text = "Extractor built away from a deposit: no collection bonus or payout."
+	EconomyServiceRef.on_building_constructed(self, b)
 
 func _world_mouse_pos(screen_pos: Vector2) -> Vector2:
 	return InputControllerRef.world_mouse_pos(self, screen_pos)
@@ -633,20 +615,10 @@ func _demolish_selected_building() -> void:
 
 ## A ballistic submarine counts as a mobile nuclear launch platform.
 func _team_has_ballistic_sub(team: int) -> bool:
-	for u in _get_team_units(team):
-		if is_instance_valid(u) and not u.is_exploding and u.stats != null and String(u.stats.id) == "ballistic_sub":
-			return true
-	return false
+	return TeamQueriesRef.team_has_ballistic_sub(self, team)
 
 func _near_resource_deposit(pos: Vector2) -> bool:
-	for rd in resource_deposits:
-		if pos.distance_to(Vector2(rd.get("pos", Vector2.ZERO))) <= 112.0:
-			return true
-	return false
-
-## Flat rate an extractor adds for each deposit type. A live extractor is
-## credited for its nearest undepleted deposit's resource only — the old
-## behaviour paid all three resources for any nearby deposit forever.
+	return TeamQueriesRef.near_resource_deposit(self, pos)
 
 func _apply_building_bonus(b: Node2D, apply: bool) -> void:
 	EconomyServiceRef.apply_building_bonus(self, b, apply)
@@ -669,14 +641,7 @@ func _tick_power() -> void:
 const EXTRACTOR_RATES := EconomyServiceRef.EXTRACTOR_RATES
 
 func on_building_destroyed(b: Node2D) -> void:
-	_apply_building_bonus(b, false)
-	if is_instance_valid(b):
-		record_match_stat(int(b.team), "buildings_lost", 1)
-		# Free the footprint tiles so the site can be rebuilt on; previously
-		# Placement.free_footprint was never called and destroyed buildings
-		# blocked their tiles for the rest of the match.
-		if b.stats != null:
-			Placement.free_footprint(occupied_tiles, b.stats.footprint, _building_origin(b.global_position, b.stats.footprint))
+	EconomyServiceRef.on_building_destroyed(self, b)
 
 func _init_match_stats() -> void:
 	MatchEndServiceRef.init_match_stats(self)
@@ -737,47 +702,16 @@ func _apply_aoe_damage(center: Vector2, radius: float, dmg: float, attacker_team
 	StrategicServiceRef.apply_aoe_damage(self, center, radius, dmg, attacker_team)
 
 func _find_priority_target_for_team(attacker_team: int) -> Node2D:
-	var candidates: Array = []
-	var node_map: Dictionary = {}
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if is_instance_valid(b) and not b.is_exploding and not GameManager.is_allied(attacker_team, int(b.team)):
-			var id := b.get_instance_id()
-			node_map[id] = b
-			candidates.append({"id": id, "strength": float(b.hp)})
-	for u in get_tree().get_nodes_in_group("units"):
-		if is_instance_valid(u) and not u.is_exploding and not GameManager.is_allied(attacker_team, int(u.team)):
-			var id := u.get_instance_id()
-			node_map[id] = u
-			candidates.append({"id": id, "strength": float(u.hp)})
-	var picked_id := AI.choose_weakest_target(candidates)
-	return node_map.get(picked_id, null)
+	return TeamQueriesRef.find_priority_target_for_team(self, attacker_team)
 
 var _ai_turn_serial: int = 0
 var _team_fog_serial: Dictionary = {}
 
 func _unit_at(pos: Vector2):
-	for u in units_container.get_children():
-		if is_instance_valid(u) and not u.is_exploding and u.global_position.distance_to(pos) < 18:
-			return u
-	return null
+	return TeamQueriesRef.unit_at(self, pos)
 
 func _building_at(pos: Vector2) -> Node2D:
-	# Footprint-aware: a click anywhere inside the building rect counts, not
-	# just within 28px of its center (large tier-3 hulls are 48px+ wide).
-	var best: Node2D = null
-	var best_dist := INF
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if not is_instance_valid(b) or ("is_exploding" in b and b.is_exploding):
-			continue
-		var dist: float = b.global_position.distance_to(pos)
-		var half := Vector2(14.0, 14.0)
-		if "stats" in b and b.stats != null:
-			half = Vector2(float(b.stats.footprint.x) * TILE_SIZE, float(b.stats.footprint.y) * TILE_SIZE) * 0.5
-		var inside := absf(pos.x - b.global_position.x) <= half.x and absf(pos.y - b.global_position.y) <= half.y
-		if (inside or dist < 28.0) and dist < best_dist:
-			best_dist = dist
-			best = b
-	return best
+	return TeamQueriesRef.building_at(self, pos)
 
 func _spawn_resource_deposits() -> void:
 	MatchLoaderRef.spawn_resource_deposits(self)
@@ -948,12 +882,4 @@ func _draw_wildlife_critter(cr: Dictionary) -> void:
 	MatchRendererRef.draw_wildlife_critter(self, cr)
 
 func _capture_screenshot() -> void:
-	var img := get_viewport().get_texture().get_image()
-	if img == null:
-		return
-	var dir_path := "user://screenshots"
-	DirAccess.make_dir_recursive_absolute(dir_path)
-	var path := "%s/screenshot_%d.png" % [dir_path, int(Time.get_unix_time_from_system())]
-	var err := img.save_png(path)
-	if err == OK and is_instance_valid(status_label):
-		status_label.text = "Screenshot saved: %s" % path
+	MatchRendererRef.capture_screenshot(self)

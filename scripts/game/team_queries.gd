@@ -6,6 +6,7 @@ extends RefCounted
 ## building inventories, unit classification counts, spatial-radius
 ## queries and economy team ids. Statics take the owning game scene
 ## (duck-typed) for live containers.
+const TILE_SIZE: float = 16.0
 
 
 
@@ -120,3 +121,62 @@ static func get_team_building_ids(game, team: int) -> Array:
 		if is_instance_valid(b) and not b.is_exploding and b.team == team and b.stats:
 			out.append(str(b.stats.id))
 	return out
+
+## Spatial lookups moved from game.gd (F41).
+
+static func team_has_ballistic_sub(game, team: int) -> bool:
+	for u in game._get_team_units(team):
+		if is_instance_valid(u) and not u.is_exploding and u.stats != null and String(u.stats.id) == "ballistic_sub":
+			return true
+	return false
+
+static func near_resource_deposit(game, pos: Vector2) -> bool:
+	for rd in game.resource_deposits:
+		if pos.distance_to(Vector2(rd.get("pos", Vector2.ZERO))) <= 112.0:
+			return true
+	return false
+
+## Flat rate an extractor adds for each deposit type. A live extractor is
+## credited for its nearest undepleted deposit's resource only — the old
+## behaviour paid all three resources for any nearby deposit forever.
+
+static func find_priority_target_for_team(game, attacker_team: int) -> Node2D:
+	var candidates: Array = []
+	var node_map: Dictionary = {}
+	for b in game.get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and not b.is_exploding and not GameManager.is_allied(attacker_team, int(b.team)):
+			var id: int = b.get_instance_id()
+			node_map[id] = b
+			candidates.append({"id": id, "strength": float(b.hp)})
+	for u in game.get_tree().get_nodes_in_group("units"):
+		if is_instance_valid(u) and not u.is_exploding and not GameManager.is_allied(attacker_team, int(u.team)):
+			var id: int = u.get_instance_id()
+			node_map[id] = u
+			candidates.append({"id": id, "strength": float(u.hp)})
+	var picked_id := AI.choose_weakest_target(candidates)
+	return node_map.get(picked_id, null)
+
+
+static func unit_at(game, pos: Vector2):
+	for u in game.units_container.get_children():
+		if is_instance_valid(u) and not u.is_exploding and u.global_position.distance_to(pos) < 18:
+			return u
+	return null
+
+static func building_at(game, pos: Vector2) -> Node2D:
+	# Footprint-aware: a click anywhere inside the building rect counts, not
+	# just within 28px of its center (large tier-3 hulls are 48px+ wide).
+	var best: Node2D = null
+	var best_dist := INF
+	for b in game.get_tree().get_nodes_in_group("buildings"):
+		if not is_instance_valid(b) or ("is_exploding" in b and b.is_exploding):
+			continue
+		var dist: float = b.global_position.distance_to(pos)
+		var half := Vector2(14.0, 14.0)
+		if "stats" in b and b.stats != null:
+			half = Vector2(float(b.stats.footprint.x) * TILE_SIZE, float(b.stats.footprint.y) * TILE_SIZE) * 0.5
+		var inside := absf(pos.x - b.global_position.x) <= half.x and absf(pos.y - b.global_position.y) <= half.y
+		if (inside or dist < 28.0) and dist < best_dist:
+			best_dist = dist
+			best = b
+	return best

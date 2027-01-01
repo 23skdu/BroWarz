@@ -290,3 +290,16 @@ static func draw_wildlife_critter(game, cr: Dictionary) -> void:
 			game.draw_line(cpos - dir * 4.2, cpos + dir * 4.0, Color(0.68, 0.48, 0.28, 0.96), 3.0)
 			game.draw_circle(cpos + dir * (4.8 + stride * 0.3), 2.2, Color(0.78, 0.58, 0.35, 1.0))
 			game.draw_circle(cpos - dir * 4.8, 1.3, Color(0.95, 0.92, 0.85, 0.95))
+
+## Screenshot capture moved from game.gd (F41).
+
+static func capture_screenshot(game) -> void:
+	var img: Image = game.get_viewport().get_texture().get_image()
+	if img == null:
+		return
+	var dir_path := "user://screenshots"
+	DirAccess.make_dir_recursive_absolute(dir_path)
+	var path := "%s/screenshot_%d.png" % [dir_path, int(Time.get_unix_time_from_system())]
+	var err := img.save_png(path)
+	if err == OK and is_instance_valid(game.status_label):
+		game.status_label.text = "Screenshot saved: %s" % path

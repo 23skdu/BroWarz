@@ -524,3 +524,23 @@ static func on_research_selected(game, node_id: String) -> void:
 			ResourceManager.get_wallet(GameManager.local_team),
 			game._team_has_research_lab(GameManager.local_team),
 		)
+
+## Pause/resume moved from game.gd (F41).
+
+static func toggle_pause(game) -> void:
+	if game.pause_panel == null:
+		return
+	game.pause_panel.visible = not game.pause_panel.visible
+	if game._in_network_match():
+		game.get_tree().paused = false
+		if game.pause_panel.visible and is_instance_valid(game.status_label):
+			game.status_label.text = "Multiplayer pause is local only — the match continues"
+	else:
+		game.get_tree().paused = game.pause_panel.visible
+	game.pending_build_id = ""
+	game.pending_target_action = ""
+
+static func resume_game(game) -> void:
+	if game.pause_panel != null:
+		game.pause_panel.visible = false
+	game.get_tree().paused = false

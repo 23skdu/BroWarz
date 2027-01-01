@@ -8,6 +8,7 @@ extends RefCounted
 ## game scene (duck-typed) for live state.
 
 
+const FortRegistryRef := preload("res://scripts/core/fort_registry.gd")
 const EXTRACTOR_RATES := {
 	Economy.Res.OIL: 8, Economy.Res.IRON: 12, Economy.Res.GEOTHERMAL: 5, Economy.Res.FOOD: 8,
 }
@@ -138,3 +139,24 @@ static func tick_power(game) -> void:
 
 ## Spatial hash over unit positions for fast radius queries (Step 20).
 ## Positions and nodes stay index-aligned so callers receive actual units.
+
+## Building lifecycle callbacks moved from game.gd (F41).
+
+static func on_building_constructed(game, b: Node2D) -> void:
+	if not is_instance_valid(b):
+		return
+	game._apply_building_bonus(b, true)
+	FortRegistryRef.register(GameManager.fort_blocks, b)
+	if b.stats != null and b.stats.id == "extractor" and not game.building_bonuses.has(b.get_instance_id()) \
+			and int(b.team) == GameManager.local_team and is_instance_valid(game.status_label):
+		game.status_label.text = "Extractor built away from a deposit: no collection bonus or payout."
+
+static func on_building_destroyed(game, b: Node2D) -> void:
+	game._apply_building_bonus(b, false)
+	if is_instance_valid(b):
+		game.record_match_stat(int(b.team), "buildings_lost", 1)
+		# Free the footprint tiles so the site can be rebuilt on; previously
+		# Placement.free_footprint was never called and destroyed buildings
+		# blocked their tiles for the rest of the match.
+		if b.stats != null:
+			Placement.free_footprint(game.occupied_tiles, b.stats.footprint, game._building_origin(b.global_position, b.stats.footprint))
