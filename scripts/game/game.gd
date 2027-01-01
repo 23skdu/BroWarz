@@ -29,6 +29,7 @@ const MatchEndServiceRef := preload("res://scripts/game/match_end_service.gd")
 const TerrainSetupRef := preload("res://scripts/game/terrain_setup.gd")
 const TeamQueriesRef := preload("res://scripts/game/team_queries.gd")
 const LockstepServiceRef := preload("res://scripts/game/lockstep_service.gd")
+const SceneLifecycleRef := preload("res://scripts/game/scene_lifecycle.gd")
 const EconomyServiceRef := preload("res://scripts/game/economy_service.gd")
 const MIN_SPAWN_SEPARATION: int = SpawnServiceRef.MIN_SPAWN_SEPARATION
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
@@ -155,137 +156,10 @@ var ai_status_label: Label
 var help_label: Label
 
 func _ready():
-	add_to_group("game_scenes")
-	if GameManager.registry.units.is_empty():
-		GameManager.registry.populate_defaults()
-	map_data = MapData.new(128, 128)
-	_generate_map(GameManager.map_type)
-	replay_log.seed = GameManager.match_seed
-	replay_log.map_name = map_data.name
-	TerrainSetupRef.setup_terrain_sprite(self)
-	_setup_unit_lod_multimesh()
-	_init_particle_pool()
-	_rebuild_forest_decorations()
-	_spawn_resource_deposits()
-	wildlife_herd = WildlifeRef.spawn_ambient_herd(map_data, GameManager.match_seed, 10)
-	GameManager.active_clouds = Cover.spawn_clouds(float(map_data.width) * TILE_SIZE, float(map_data.height) * TILE_SIZE, GameManager.match_seed, 8)
-	fog = FogOfWar.new(map_data.width, map_data.height, map_data)
-	fog_image = Image.create(map_data.width, map_data.height, false, Image.FORMAT_RGBA8)
-	fog_texture = ImageTexture.create_from_image(fog_image)
-	fog_sprite = Sprite2D.new()
-	fog_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	fog_sprite.texture = fog_texture
-	fog_sprite.scale = Vector2(TILE_SIZE, TILE_SIZE)
-	fog_sprite.centered = false
-	fog_sprite.z_index = 10
-	add_child(fog_sprite)
-	camera = $Camera2D
-	_apply_camera_bounds()
-	if get_viewport() != null and not get_viewport().size_changed.is_connected(_on_viewport_resized):
-		get_viewport().size_changed.connect(_on_viewport_resized)
-	# Final position follows the resolved player HQ in _spawn_starting_bases().
-	camera.position = _clamp_camera(Vector2(360, 300))
-	_setup_hud()
-	_init_economies()
-	_init_match_stats()
-	_stats_recording = false
-	_spawn_starting_bases()
-	_stats_recording = true
-	_init_team_fogs()
-	_update_fog()
-	GameManager.start_match(map_data)
-	NetworkManager.attach_game(self)
-	if not NetworkManager.state_hash_received.is_connected(_on_remote_state_hash):
-		NetworkManager.state_hash_received.connect(_on_remote_state_hash)
-	if NetworkManager.has_signal("peer_ai_takeover") and not NetworkManager.is_connected("peer_ai_takeover", _on_peer_ai_takeover):
-		NetworkManager.connect("peer_ai_takeover", _on_peer_ai_takeover)
-	AudioManager.reset_bark_cooldowns()
-	if not AudioManager.bark_subtitle.is_connected(_on_bark_subtitle):
-		AudioManager.bark_subtitle.connect(_on_bark_subtitle)
-	AudioManager.set_music("battle")
+	SceneLifecycleRef.ready(self)
 
 func _exit_tree() -> void:
-	# Autoloads outlive the match scene. Drop the command sink and per-match
-	# state here so a later session cannot observe a freed node or stale map.
-	var viewport := get_viewport()
-	if viewport != null and viewport.size_changed.is_connected(_on_viewport_resized):
-		viewport.size_changed.disconnect(_on_viewport_resized)
-	if NetworkManager.state_hash_received.is_connected(_on_remote_state_hash):
-		NetworkManager.state_hash_received.disconnect(_on_remote_state_hash)
-	if NetworkManager.has_signal("peer_ai_takeover") and NetworkManager.is_connected("peer_ai_takeover", _on_peer_ai_takeover):
-		NetworkManager.disconnect("peer_ai_takeover", _on_peer_ai_takeover)
-	if AudioManager.bark_subtitle.is_connected(_on_bark_subtitle):
-		AudioManager.bark_subtitle.disconnect(_on_bark_subtitle)
-	if NetworkManager.game_node == self:
-		NetworkManager.attach_game(null)
-	GameManager.clear_match_state()
-	UnitVisual.clear_shared_cache()
-	BuildingVisual.clear_cache()
-	team_fogs.clear()
-	_fog_pixels.clear()
-	sonar_buoys.clear()
-	sonar_cooldowns.clear()
-	selected_units.clear()
-	selected_building = null
-	control_groups.clear()
-	occupied_tiles.clear()
-	resource_deposits.clear()
-	team_unlocked_tech.clear()
-	building_bonuses.clear()
-	tactical_pings.clear()
-	ai_retreat_until.clear()
-	ai_order_until.clear()
-	ai_states.clear()
-	laser_cooldowns.clear()
-	nuke_cooldowns.clear()
-	spatial_unit_positions.clear()
-	spatial_unit_nodes.clear()
-	spatial_unit_grid.clear()
-	active_vfx.clear()
-	active_tracers.clear()
-	scorch_marks.clear()
-	pending_nukes.clear()
-	particle_pool.clear()
-	chat_messages.clear()
-	surrender_votes.clear()
-	match_stats.clear()
-	live_replay = null
-	live_replay_active = false
-	forest_decorations.clear()
-	wildlife_herd.clear()
-	terrain_shader_mat = null
-	unit_lod_multimesh = null
-	formation_btn = null
-	if chat_panel != null and is_instance_valid(chat_panel):
-		if chat_panel.message_submitted.is_connected(_on_chat_submitted):
-			chat_panel.message_submitted.disconnect(_on_chat_submitted)
-		chat_panel = null
-	chat_log = null
-	chat_input = null
-	chat_scope_btn = null
-	if minimap != null and is_instance_valid(minimap):
-		minimap.game = null
-		if minimap.camera_requested.is_connected(_on_minimap_camera):
-			minimap.camera_requested.disconnect(_on_minimap_camera)
-		if minimap.move_requested.is_connected(_on_minimap_order):
-			minimap.move_requested.disconnect(_on_minimap_order)
-		if minimap.ping_requested.is_connected(_on_minimap_ping):
-			minimap.ping_requested.disconnect(_on_minimap_ping)
-	if building_inspector != null and is_instance_valid(building_inspector):
-		if building_inspector.train_requested.is_connected(_player_train_unit):
-			building_inspector.train_requested.disconnect(_player_train_unit)
-		if building_inspector.cancel_queue_requested.is_connected(_cancel_selected_building_queue):
-			building_inspector.cancel_queue_requested.disconnect(_cancel_selected_building_queue)
-		if building_inspector.reset_rally_requested.is_connected(_reset_selected_building_rally):
-			building_inspector.reset_rally_requested.disconnect(_reset_selected_building_rally)
-		if building_inspector.demolish_requested.is_connected(_demolish_selected_building):
-			building_inspector.demolish_requested.disconnect(_demolish_selected_building)
-		building_inspector = null
-	if unit_inspector != null and is_instance_valid(unit_inspector):
-		if unit_inspector.stance_requested.is_connected(_on_unit_stance_requested):
-			unit_inspector.stance_requested.disconnect(_on_unit_stance_requested)
-		unit_inspector = null
-	lockstep_dialog = null
+	SceneLifecycleRef.exit_tree(self)
 
 func _generate_map(map_type: int = 2) -> void:
 	TerrainSetupRef.generate_map(self, map_type)
