@@ -181,41 +181,8 @@ func _step_particles(delta: float) -> void:
 	vfx.step_pool(delta)
 	_step_smoke_spawning(delta)
 
-## Ambient smoke from heavily damaged buildings/units (camera-culled).
 func _step_smoke_spawning(delta: float) -> void:
-	if bool(SettingsManager.reduced_motion()):
-		return
-	_smoke_spawn_timer -= delta
-	if _smoke_spawn_timer > 0.0:
-		return
-	_smoke_spawn_timer = 0.28
-	var has_cull := camera != null and get_viewport_rect().size.x > 0.0
-	var view_rect: Rect2 = UnitVisual.camera_world_rect(camera.position, get_viewport_rect().size, camera.zoom, 96.0) if has_cull else Rect2()
-	var spawned := 0
-	for b in get_tree().get_nodes_in_group("buildings"):
-		if spawned >= 6:
-			break
-		if not is_instance_valid(b) or ("is_exploding" in b and b.is_exploding) or b.stats == null:
-			continue
-		if b.visible and b.hp < int(float(b.stats.hp) * 0.5):
-			if not has_cull or view_rect.has_point(b.global_position):
-				spawn_particle(
-					"smoke", b.global_position + Vector2(0.0, -6.0),
-					Vector2(6.0, -18.0), Color(0.16, 0.16, 0.18, 0.52), 5.0, 0.95
-				)
-				spawned += 1
-	for u in spatial_unit_nodes:
-		if spawned >= 10:
-			break
-		if not is_instance_valid(u) or u.is_exploding or not u.visible or u.stats == null:
-			continue
-		if u.stats.unit_class in [1, 2, 7] and u.hp < int(float(u.effective_max_hp()) * 0.5):
-			if not has_cull or view_rect.has_point(u.global_position):
-				spawn_particle(
-					"smoke", u.global_position + Vector2(0.0, -4.0),
-					Vector2(4.0, -14.0), Color(0.20, 0.20, 0.22, 0.45), 3.8, 0.75
-				)
-				spawned += 1
+	GameLoopRef.step_smoke_spawning(self, delta)
 
 func refresh_graphics_quality() -> void:
 	TerrainSetupRef.refresh_graphics_quality(self)
@@ -226,20 +193,7 @@ func spawn_combat_tracer(from_pos: Vector2, to_pos: Vector2, dmg_type: int, _tea
 	queue_redraw()
 
 func _affect_wildlife_from_fire(from_pos: Vector2, to_pos: Vector2, dmg: float) -> void:
-	for cr in wildlife_herd:
-		if not bool(cr.get("alive", true)):
-			continue
-		var cpos: Vector2 = cr["pos"]
-		if cpos.distance_to(to_pos) <= 20.0:
-			var died: bool = WildlifeRef.apply_damage(cr, dmg, from_pos)
-			if died:
-				spawn_explosion_vfx(cpos, 10.0)
-		elif cpos.distance_to(to_pos) <= 130.0 or cpos.distance_to(from_pos) <= 130.0:
-			cr["flee_timer"] = 3.0
-			var away := (cpos - to_pos).normalized()
-			if away.length_squared() < 0.01:
-				away = Vector2.RIGHT
-			cr["vel"] = away * WildlifeRef.flee_speed(int(cr["kind"]))
+	GameLoopRef.affect_wildlife_from_fire(self, from_pos, to_pos, dmg)
 
 func spawn_explosion_vfx(world_pos: Vector2, max_radius: float = 24.0) -> void:
 	vfx.spawn_explosion(world_pos, max_radius, scorch_marks)
@@ -812,23 +766,11 @@ func _apply_surrender(team: int, action: String = "propose") -> bool:
 	return CommandServiceRef.apply_surrender(self, team, action)
 
 func start_live_replay(rep: Replay, speed_mult: float = 1.0) -> bool:
-	if rep == null or rep.command_count() <= 0:
-		return false
-	live_replay = rep
-	live_replay_active = true
-	live_replay_tick = 0.0
-	live_replay_index = 0
-	live_replay_speed = clampf(speed_mult, 0.25, 8.0)
-	resume_game()
-	if is_instance_valid(status_label):
-		status_label.text = "Live Replay active (%d commands @ %.1fx)" % [rep.command_count(), live_replay_speed]
-	return true
+	return GameLoopRef.start_live_replay(self, rep, speed_mult)
 
 func stop_live_replay() -> void:
-	live_replay_active = false
-	live_replay = null
+	GameLoopRef.stop_live_replay(self)
 
-## Decode the "formation,queue" replay extras written by _record_replay_command.
 func team_has_tech(team: int, node_id: String) -> bool:
 	var unlocked: Array = team_unlocked_tech.get(team, [])
 	return unlocked.has(node_id)
