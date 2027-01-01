@@ -249,7 +249,7 @@ func test_scheduled_network_commands_execute_at_their_tick():
 	var game := _new_game()
 	game.tactical_pings.clear()
 	var future_tick: int = game._match_tick() + 100
-	game.enqueue_scheduled_command({"type": "ping", "team": 0, "exec_tick": future_tick, "target_x": 100.0, "target_y": 100.0})
+	game._enqueue_scheduled_command({"type": "ping", "team": 0, "exec_tick": future_tick, "target_x": 100.0, "target_y": 100.0})
 	game._step_scheduled_commands()
 	assert_eq(game.tactical_pings.size(), 0, "future-tick command must not apply early")
 	game.elapsed_time += 10.0
@@ -364,19 +364,19 @@ func test_multiplayer_pause_is_local_only_and_tick_offset_aligns():
 	# In a staged MP context the pause panel shows but the tree (and thus
 	# the simulation on this peer) must NOT freeze.
 	GameManager.match_mode = GameManager.Mode.MULTIPLAYER
-	game.toggle_pause()
+	game._toggle_pause()
 	assert_true(game.pause_panel.visible)
 	assert_false(get_tree().paused, "MP pause must be UI-only")
-	game.toggle_pause()
+	game._toggle_pause()
 	assert_false(game.pause_panel.visible)
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
 	# Single-player pause still freezes the tree.
 	var game2: Node2D = GAME_SCENE.instantiate()
 	add_child_autofree(game2)
 	NetworkManager.attach_game(null)
-	game2.toggle_pause()
+	game2._toggle_pause()
 	assert_true(get_tree().paused, "SP pause must freeze the tree")
-	game2.toggle_pause()
+	game2._toggle_pause()
 	assert_false(get_tree().paused)
 	# Tick-origin alignment: begin received 2s ago -> attach sets offset
 	# so _match_tick counts from the begin moment, not scene load.

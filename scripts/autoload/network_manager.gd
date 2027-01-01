@@ -316,8 +316,8 @@ func attach_game(node: Node) -> void:
 		_tick_sync_pending = false
 	if node != null:
 		for cmd in _pending_cmds:
-			if node.has_method("enqueue_scheduled_command"):
-				node.call("enqueue_scheduled_command", cmd)
+			if node.has_method("_enqueue_scheduled_command"):
+				node.call("_enqueue_scheduled_command", cmd)
 			else:
 				node.call("apply_command", cmd)
 		_pending_cmds.clear()
@@ -402,8 +402,8 @@ func _host_process(sender_id: int, clean: Dictionary) -> bool:
 ## when available (network matches), else apply immediately (fallback
 ## for scenes without scheduling — single-player never reaches here).
 func _deliver_local(clean: Dictionary) -> void:
-	if game_node.has_method("enqueue_scheduled_command"):
-		game_node.call("enqueue_scheduled_command", clean)
+	if game_node.has_method("_enqueue_scheduled_command"):
+		game_node.call("_enqueue_scheduled_command", clean)
 	else:
 		game_node.call("apply_command", clean)
 

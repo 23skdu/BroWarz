@@ -312,8 +312,8 @@ func test_lockstep_dialog_runs_live_soak_and_tracks_desync_checksums():
 	assert_true(lockstep_btn.is_connected("pressed", Callable(menu, "_open_lockstep_dialog")))
 
 	var game := _new_game()
-	var c1: int = int(game.compute_match_checksum())
-	var c2: int = int(game.compute_match_checksum())
+	var c1: int = int(game._compute_match_checksum())
+	var c2: int = int(game._compute_match_checksum())
 	assert_eq(c1, c2, "match checksum must be deterministic on identical state")
 	game._open_lockstep_dialog()
 	assert_not_null(game.lockstep_dialog)

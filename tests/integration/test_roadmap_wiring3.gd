@@ -490,8 +490,8 @@ func test_submerged_immunity_turret_matrix_and_worker_repair_roles():
 func test_tick_tagged_hash_compare_and_deterministic_eel_roll():
 	var game := _new_game()
 	var tick: int = game._match_tick()
-	var local: int = game.compute_match_checksum()
-	game.record_state_hash(tick, local)
+	var local: int = game._compute_match_checksum()
+	game._record_state_hash(tick, local)
 	var desyncs_before: int = game.desync_count
 	# Equal-tick match: no desync. Equal-tick mismatch: desync counted.
 	game._on_remote_state_hash(2, local, tick)

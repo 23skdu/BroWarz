@@ -17,7 +17,7 @@ static func world_mouse_pos(game, screen_pos: Vector2) -> Vector2:
 
 static func handle_unhandled(game, event):
 	if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE:
-		game.toggle_pause()
+		game._toggle_pause()
 		return
 	if game.get_tree().paused:
 		return
@@ -193,7 +193,7 @@ static func handle_hotkey(game, event: InputEventKey) -> void:
 	if is_instance_valid(game.chat_input) and game.chat_input.has_focus():
 		return
 	if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER:
-		game.toggle_chat_panel()
+		game._toggle_chat_panel()
 		return
 	if GameManager.is_spectator:
 		return

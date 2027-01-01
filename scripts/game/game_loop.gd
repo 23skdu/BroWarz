@@ -71,9 +71,9 @@ static func step(game, delta: float) -> void:
 		game._checksum_timer += delta
 		if game._checksum_timer >= 3.0:
 			game._checksum_timer = 0.0
-			game.last_state_checksum = game.compute_match_checksum()
+			game.last_state_checksum = game._compute_match_checksum()
 			var now_tick: int = game._match_tick()
-			game.record_state_hash(now_tick, game.last_state_checksum)
+			game._record_state_hash(now_tick, game.last_state_checksum)
 			NetworkManager.broadcast_hash(game.last_state_checksum, now_tick)
 
 	# Economy 1s tick
@@ -304,7 +304,7 @@ static func step_smoke_spawning(game, delta: float) -> void:
 			continue
 		if b.visible and b.hp < int(float(b.stats.hp) * 0.5):
 			if not has_cull or view_rect.has_point(b.global_position):
-				game.spawn_particle(
+				game._spawn_particle(
 					"smoke", b.global_position + Vector2(0.0, -6.0),
 					Vector2(6.0, -18.0), Color(0.16, 0.16, 0.18, 0.52), 5.0, 0.95
 				)
@@ -316,7 +316,7 @@ static func step_smoke_spawning(game, delta: float) -> void:
 			continue
 		if u.stats.unit_class in [1, 2, 7] and u.hp < int(float(u.effective_max_hp()) * 0.5):
 			if not has_cull or view_rect.has_point(u.global_position):
-				game.spawn_particle(
+				game._spawn_particle(
 					"smoke", u.global_position + Vector2(0.0, -4.0),
 					Vector2(4.0, -14.0), Color(0.20, 0.20, 0.22, 0.45), 3.8, 0.75
 				)
@@ -346,7 +346,7 @@ static func start_live_replay(game, rep: Replay, speed_mult: float = 1.0) -> boo
 	game.live_replay_tick = 0.0
 	game.live_replay_index = 0
 	game.live_replay_speed = clampf(speed_mult, 0.25, 8.0)
-	game.resume_game()
+	game._resume_game()
 	if is_instance_valid(game.status_label):
 		game.status_label.text = "Live Replay active (%d commands @ %.1fx)" % [rep.command_count(), game.live_replay_speed]
 	return true

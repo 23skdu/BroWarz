@@ -73,11 +73,11 @@ static func build(game) -> void:
 	add_button(btn_bar, "Guard [J]", func(): game._enter_target_mode("guard"))
 	game.formation_btn = add_button(btn_bar, "Formation: %s [Q]" % Formation.style_name(game.formation_style), func(): game._cycle_formation_style())
 	add_button(btn_bar, "Diplomacy", func(): game._open_diplomacy_dialog())
-	add_button(btn_bar, "Chat [Enter]", func(): game.toggle_chat_panel())
+	add_button(btn_bar, "Chat [Enter]", func(): game._toggle_chat_panel())
 	add_button(btn_bar, "Save [F5]", func(): game.quicksave_match())
 	add_button(btn_bar, "Load [F9]", func(): game.quickload_match())
 	add_button(btn_bar, "Settings", func(): game._open_settings())
-	add_button(btn_bar, "Pause [Esc]", func(): game.toggle_pause())
+	add_button(btn_bar, "Pause [Esc]", func(): game._toggle_pause())
 
 	build_full_palette(game)
 	build_chat_panel(game)
@@ -198,7 +198,7 @@ static func build_pause_panel(game) -> void:
 	title.text = "SYSTEM MENU — PAUSED"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vbox.add_child(title)
-	add_button(vbox, "Resume", func(): game.toggle_pause())
+	add_button(vbox, "Resume", func(): game._toggle_pause())
 	add_button(vbox, "Save Match [F5]", func(): game.quicksave_match())
 	add_button(vbox, "Load Match [F9]", func(): game.quickload_match())
 	add_button(vbox, "Diplomacy", func(): game._open_diplomacy_dialog())
@@ -207,11 +207,11 @@ static func build_pause_panel(game) -> void:
 	add_button(vbox, "Save Replay", func(): game.save_replay())
 	add_button(vbox, "Watch Replay", func(): game._open_replay_viewer())
 	add_button(vbox, "Surrender Match", func():
-		game.resume_game()
+		game._resume_game()
 		game.submit_player_command({"type": "surrender", "action": "propose"})
 	)
 	add_button(vbox, "Main Menu", func():
-		game.resume_game()
+		game._resume_game()
 		SceneManager.goto_scene("res://scenes/main_menu.tscn")
 	)
 
@@ -271,7 +271,7 @@ static func build_victory_panel(game) -> void:
 	game.campaign_next_btn.name = "NextMissionButton"
 	game.campaign_next_btn.visible = false
 	add_button(vbox, "Main Menu", func():
-		game.resume_game()
+		game._resume_game()
 		SceneManager.goto_scene("res://scenes/main_menu.tscn")
 	)
 
@@ -505,7 +505,7 @@ static func open_lockstep_dialog(game) -> void:
 		game.lockstep_dialog = LockstepDialogRef.new()
 		game.lockstep_dialog.name = "LockstepDialog"
 		game.ui.add_child(game.lockstep_dialog)
-	game.last_state_checksum = game.compute_match_checksum()
+	game.last_state_checksum = game._compute_match_checksum()
 	game.lockstep_dialog.refresh_live_status(game.last_state_checksum, game.desync_count)
 	game.lockstep_dialog.popup_centered(Vector2i(600, 340))
 

@@ -181,7 +181,7 @@ func _apply_setting(key: String, value) -> void:
 	elif key in ["graphics_quality", "reduced_motion"]:
 		var tree := get_tree()
 		if tree != null:
-			tree.call_group("game_scenes", "refresh_graphics_quality")
+			tree.call_group("game_scenes", "_refresh_graphics_quality")
 
 func _apply_ui_scale(scale: float) -> void:
 	var tree := get_tree()

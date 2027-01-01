@@ -146,7 +146,7 @@ static func on_next_campaign_mission(game) -> void:
 	if mission.is_empty():
 		return
 	NetworkManager.leave()
-	game.resume_game()
+	game._resume_game()
 	GameManager.start_single_player(
 		int(mission.get("difficulty", 1)), null,
 		clampi(GameManager.player_faction, 0, 3),

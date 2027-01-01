@@ -1,5 +1,3 @@
-# gdlint: disable = max-file-lines, max-public-methods
-# Legacy god-object exemption (see gdlintrc).
 # scripts/game/game.gd
 extends Node2D
 
@@ -174,7 +172,7 @@ func _init_particle_pool() -> void:
 	vfx.init_pool()
 	particle_pool = vfx.particle_pool
 
-func spawn_particle(kind: String, pos: Vector2, vel: Vector2, col: Color, psize: float, dur: float) -> void:
+func _spawn_particle(kind: String, pos: Vector2, vel: Vector2, col: Color, psize: float, dur: float) -> void:
 	vfx.spawn_particle(kind, pos, vel, col, psize, dur)
 
 func _step_particles(delta: float) -> void:
@@ -184,7 +182,7 @@ func _step_particles(delta: float) -> void:
 func _step_smoke_spawning(delta: float) -> void:
 	GameLoopRef.step_smoke_spawning(self, delta)
 
-func refresh_graphics_quality() -> void:
+func _refresh_graphics_quality() -> void:
 	TerrainSetupRef.refresh_graphics_quality(self)
 
 func spawn_combat_tracer(from_pos: Vector2, to_pos: Vector2, dmg_type: int, _team: int) -> void:
@@ -201,7 +199,7 @@ func spawn_explosion_vfx(world_pos: Vector2, max_radius: float = 24.0) -> void:
 func _setup_hud() -> void:
 	HudBuilderRef.build(self)
 
-func toggle_chat_panel() -> void:
+func _toggle_chat_panel() -> void:
 	HudBuilderRef.toggle_chat_panel(self)
 
 func _on_chat_submitted(raw_text: String, scope: String = "all") -> void:
@@ -257,7 +255,7 @@ var _pending_scheduled: Array = []
 
 ## Deterministic eel-hazard roll: integer hash of (net_id, tick60).
 ## Pure function of stable inputs — no global RNG, no frame-rate skew.
-func enqueue_scheduled_command(cmd: Dictionary) -> void:
+func _enqueue_scheduled_command(cmd: Dictionary) -> void:
 	LockstepServiceRef.enqueue_scheduled_command(self, cmd)
 
 
@@ -266,11 +264,11 @@ func _step_scheduled_commands() -> void:
 	LockstepServiceRef.step_scheduled_commands(self)
 
 
-func record_state_hash(tick: int, value: int) -> void:
+func _record_state_hash(tick: int, value: int) -> void:
 	LockstepServiceRef.record_state_hash(self, tick, value)
 
 
-func compute_match_checksum() -> int:
+func _compute_match_checksum() -> int:
 	return LockstepServiceRef.compute_match_checksum(self)
 
 
@@ -335,7 +333,7 @@ func _clamp_camera(pos: Vector2) -> Vector2:
 func _in_network_match() -> bool:
 	return NetworkManager.is_network_match() or GameManager.match_mode == GameManager.Mode.MULTIPLAYER
 
-func toggle_pause() -> void:
+func _toggle_pause() -> void:
 	if pause_panel == null:
 		return
 	pause_panel.visible = not pause_panel.visible
@@ -348,7 +346,7 @@ func toggle_pause() -> void:
 	pending_build_id = ""
 	pending_target_action = ""
 
-func resume_game() -> void:
+func _resume_game() -> void:
 	if pause_panel != null:
 		pause_panel.visible = false
 	get_tree().paused = false
