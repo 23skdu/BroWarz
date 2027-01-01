@@ -291,12 +291,25 @@ static func _can_produce(uid: String, available_producers: Array) -> bool:
 			return true
 	return false
 
+## Faction-adjusted registry cost for a unit id (single source of truth:
+## UnitRegistry). The AI used to embed hand-copied magic costs that had
+## drifted from the registry, so it believed it could afford units the
+## real economy would reject (and vice versa).
+static func _unit_cost(uid: String, faction_id: int) -> Dictionary:
+	var s := GameManager.registry.get_unit(uid)
+	if s == null:
+		return {}
+	return Faction.effective_unit_cost(faction_id, s)
+
 static func _can_train(
 	uid: String, oil: int, iron: int, geo: int, food: int,
-	req_oil: int, req_iron: int, req_geo: int, req_food: int,
-	available_producers: Array
+	faction_id: int, available_producers: Array
 ) -> bool:
-	return oil >= req_oil and iron >= req_iron and geo >= req_geo and food >= req_food \
+	var cost := _unit_cost(uid, faction_id)
+	if cost.is_empty():
+		return false
+	return oil >= int(cost.get("oil", 0)) and iron >= int(cost.get("iron", 0)) \
+		and geo >= int(cost.get("geo", 0)) and food >= int(cost.get("food", 0)) \
 		and _can_produce(uid, available_producers)
 
 static func choose_production_unit(
@@ -323,132 +336,141 @@ static func choose_production_unit(
 	var own_naval: int = int(own_counts.get("naval", 0))
 	var own_total: int = int(own_counts.get("total", 0))
 
-	# Replace lost workers or scouts once a small force exists.
+	# Tier-3 construction (mech_factory_3 / advanced_shipyard / aeries_2)
+	# legally requires an advanced construction bot. Once the AI owns a
+	# tier-2 mech factory and fields no adv_engineerbot, training one
+	# outranks discretionary production (workers still come first).
 	if own_counts.has("worker") and own_workers < 1 and own_total >= 2 \
-			and _can_train("sapperbot", oil, iron, geo, food, 20, 70, 0, 0, available_producers):
+			and _can_train("sapperbot", oil, iron, geo, food, faction_id, available_producers):
 		return "sapperbot"
+	if tech_tier >= 2 and int(own_counts.get("adv_engineer", 0)) < 1 \
+			and available_producers.has("mech_factory_2") \
+			and _can_train("adv_engineerbot", oil, iron, geo, food, faction_id, available_producers):
+		return "adv_engineerbot"
 	if own_counts.has("scout") and own_scouts < 1 and own_total >= 3:
-		if faction_id == Faction.Id.VESPER and _can_train("ufo_wisp", oil, iron, geo, food, 40, 60, 10, 0, available_producers):
+		if faction_id == Faction.Id.VESPER and _can_train("ufo_wisp", oil, iron, geo, food, faction_id, available_producers):
 			return "ufo_wisp"
-		if faction_id == Faction.Id.LUMEN and _can_train("lumen_oracle", oil, iron, geo, food, 99, 138, 66, 0, available_producers):
+		if faction_id == Faction.Id.LUMEN and _can_train("lumen_oracle", oil, iron, geo, food, faction_id, available_producers):
 			return "lumen_oracle"
-		if _can_train("scout_drone", oil, iron, geo, food, 40, 60, 10, 0, available_producers):
+		if _can_train("scout_drone", oil, iron, geo, food, faction_id, available_producers):
 			return "scout_drone"
 
 	# Urgent threat counters (applied even for NPCs when an enemy force threatens
 	# a hard counter gap; skipped when enemy_counts is empty).
 	if enemy_air >= 2 and own_aa < enemy_air:
-		if faction_id == Faction.Id.VESPER and _can_train("ufo_talon", oil, iron, geo, food, 80, 130, 30, 0, available_producers):
+		if faction_id == Faction.Id.VESPER and _can_train("ufo_talon", oil, iron, geo, food, faction_id, available_producers):
 			return "ufo_talon"
-		if _can_train("aa_vehicle", oil, iron, geo, food, 75, 140, 0, 0, available_producers):
+		if _can_train("aa_vehicle", oil, iron, geo, food, faction_id, available_producers):
 			return "aa_vehicle"
-		if _can_train("fighter_drone", oil, iron, geo, food, 80, 120, 30, 0, available_producers):
+		if _can_train("fighter_drone", oil, iron, geo, food, faction_id, available_producers):
 			return "fighter_drone"
 	if enemy_sub >= 1 and own_naval < enemy_sub + 1 \
-			and _can_train("corvette", oil, iron, geo, food, 100, 200, 30, 0, available_producers):
+			and _can_train("corvette", oil, iron, geo, food, faction_id, available_producers):
 		return "corvette"
 	if enemy_stealth >= 1 and own_scouts < 2:
-		if faction_id == Faction.Id.LUMEN and _can_train("lumen_oracle", oil, iron, geo, food, 99, 138, 66, 0, available_producers):
+		if faction_id == Faction.Id.LUMEN and _can_train("lumen_oracle", oil, iron, geo, food, faction_id, available_producers):
 			return "lumen_oracle"
-		if _can_train("awacs", oil, iron, geo, food, 90, 130, 60, 0, available_producers):
+		if _can_train("awacs", oil, iron, geo, food, faction_id, available_producers):
 			return "awacs"
 	if enemy_naval >= 2 and own_naval < enemy_naval:
 		if faction_id == Faction.Id.THALASSA and tech_tier >= 2 \
-				and _can_train("abyssal_trireme", oil, iron, geo, food, 86, 162, 18, 0, available_producers):
+				and _can_train("abyssal_trireme", oil, iron, geo, food, faction_id, available_producers):
 			return "abyssal_trireme"
-		if _can_train("attack_sub", oil, iron, geo, food, 110, 190, 50, 0, available_producers):
+		if _can_train("attack_sub", oil, iron, geo, food, faction_id, available_producers):
 			return "attack_sub"
-		if _can_train("corvette", oil, iron, geo, food, 100, 200, 30, 0, available_producers):
+		if _can_train("corvette", oil, iron, geo, food, faction_id, available_producers):
 			return "corvette"
 
 	# AI-only NPC factions prioritize their signature hulls when affordable & producible.
 	match faction_id:
 		Faction.Id.VESPER:
-			if tech_tier >= 2 and _can_train("ufo_nova", oil, iron, geo, food, 120, 180, 55, 0, available_producers):
+			if tech_tier >= 2 and _can_train("ufo_nova", oil, iron, geo, food, faction_id, available_producers):
 				return "ufo_nova"
-			if _can_train("ufo_talon", oil, iron, geo, food, 80, 130, 30, 0, available_producers):
+			if _can_train("ufo_talon", oil, iron, geo, food, faction_id, available_producers):
 				return "ufo_talon"
-			if _can_train("ufo_wisp", oil, iron, geo, food, 40, 60, 10, 0, available_producers):
+			if _can_train("ufo_wisp", oil, iron, geo, food, faction_id, available_producers):
 				return "ufo_wisp"
 		Faction.Id.THALASSA:
-			if tech_tier >= 3 and _can_train("leviathan_carrier", oil, iron, geo, food, 171, 306, 108, 0, available_producers):
+			if tech_tier >= 3 and _can_train("leviathan_carrier", oil, iron, geo, food, faction_id, available_producers):
 				return "leviathan_carrier"
-			if tech_tier >= 2 and _can_train("abyssal_trireme", oil, iron, geo, food, 86, 162, 18, 0, available_producers):
+			if tech_tier >= 2 and _can_train("abyssal_trireme", oil, iron, geo, food, faction_id, available_producers):
 				return "abyssal_trireme"
-			if _can_train("nereid_raider", oil, iron, geo, food, 45, 90, 0, 0, available_producers):
+			if _can_train("nereid_raider", oil, iron, geo, food, faction_id, available_producers):
 				return "nereid_raider"
 		Faction.Id.GRAVEBOUND:
-			if tech_tier >= 3 and _can_train("lichen_colossus", oil, iron, geo, food, 160, 290, 130, 60, available_producers):
+			if tech_tier >= 3 and _can_train("lichen_colossus", oil, iron, geo, food, faction_id, available_producers):
 				return "lichen_colossus"
-			if _can_train("ghoul_stalker", oil, iron, geo, food, 22, 60, 13, 0, available_producers):
+			if _can_train("ghoul_stalker", oil, iron, geo, food, faction_id, available_producers):
 				return "ghoul_stalker"
-			if _can_train("bone_legionary", oil, iron, geo, food, 13, 47, 0, 0, available_producers):
+			if _can_train("bone_legionary", oil, iron, geo, food, faction_id, available_producers):
 				return "bone_legionary"
 		Faction.Id.LUMEN:
-			if tech_tier >= 2 and _can_train("lumen_enforcer", oil, iron, geo, food, 132, 231, 88, 0, available_producers):
+			if tech_tier >= 2 and _can_train("lumen_enforcer", oil, iron, geo, food, faction_id, available_producers):
 				return "lumen_enforcer"
-			if _can_train("lumen_oracle", oil, iron, geo, food, 99, 138, 66, 0, available_producers):
+			if _can_train("lumen_oracle", oil, iron, geo, food, faction_id, available_producers):
 				return "lumen_oracle"
-			if _can_train("lumen_operative", oil, iron, geo, food, 33, 83, 22, 0, available_producers):
+			if _can_train("lumen_operative", oil, iron, geo, food, faction_id, available_producers):
 				return "lumen_operative"
 		Faction.Id.AERODYNE:
-			if tech_tier >= 2 and _can_train("bomber_drone", oil, iron, geo, food, 99, 144, 45, 0, available_producers):
+			if tech_tier >= 2 and _can_train("bomber_drone", oil, iron, geo, food, faction_id, available_producers):
 				return "bomber_drone"
-			if _can_train("fighter_drone", oil, iron, geo, food, 72, 108, 27, 0, available_producers):
+			if _can_train("fighter_drone", oil, iron, geo, food, faction_id, available_producers):
 				return "fighter_drone"
 		Faction.Id.FERROCORE:
-			if tech_tier >= 3 and _can_train("heavy_tank", oil, iron, geo, food, 120, 240, 40, 0, available_producers):
+			if tech_tier >= 3 and _can_train("heavy_tank", oil, iron, geo, food, faction_id, available_producers):
 				return "heavy_tank"
-			if enemy_bld >= 2 and _can_train("artillery", oil, iron, geo, food, 100, 190, 30, 0, available_producers):
+			if enemy_bld >= 2 and _can_train("artillery", oil, iron, geo, food, faction_id, available_producers):
 				return "artillery"
-			if tech_tier >= 2 and _can_train("mbt", oil, iron, geo, food, 90, 180, 20, 0, available_producers):
+			if tech_tier >= 2 and _can_train("mbt", oil, iron, geo, food, faction_id, available_producers):
 				return "mbt"
 		Faction.Id.PELAGIC:
-			if tech_tier >= 3 and _can_train("battleship", oil, iron, geo, food, 198, 342, 108, 0, available_producers):
+			if tech_tier >= 3 and _can_train("battleship", oil, iron, geo, food, faction_id, available_producers):
 				return "battleship"
-			if tech_tier >= 2 and _can_train("attack_sub", oil, iron, geo, food, 99, 171, 45, 0, available_producers):
+			if tech_tier >= 2 and _can_train("attack_sub", oil, iron, geo, food, faction_id, available_producers):
 				return "attack_sub"
-			if _can_train("corvette", oil, iron, geo, food, 90, 180, 27, 0, available_producers):
+			if _can_train("corvette", oil, iron, geo, food, faction_id, available_producers):
 				return "corvette"
 		Faction.Id.VANGUARD:
-			if enemy_veh >= 3 and _can_train("rocketbot", oil, iron, geo, food, 23, 77, 0, 0, available_producers):
+			if enemy_veh >= 3 and _can_train("rocketbot", oil, iron, geo, food, faction_id, available_producers):
 				return "rocketbot"
-			if _can_train("stealthbot", oil, iron, geo, food, 27, 68, 18, 0, available_producers):
+			if _can_train("stealthbot", oil, iron, geo, food, faction_id, available_producers):
 				return "stealthbot"
-			if _can_train("sniperbot", oil, iron, geo, food, 23, 81, 9, 0, available_producers):
+			if _can_train("sniperbot", oil, iron, geo, food, faction_id, available_producers):
 				return "sniperbot"
-			if _can_train("light_mech", oil, iron, geo, food, 54, 108, 18, 0, available_producers):
+			if _can_train("light_mech", oil, iron, geo, food, faction_id, available_producers):
 				return "light_mech"
 
-	if tech_tier >= 3 and _can_train("heavy_mech", oil, iron, geo, food, 180, 320, 140, 0, available_producers):
+	if tech_tier >= 3 and _can_train("heavy_mech", oil, iron, geo, food, faction_id, available_producers):
 		return "heavy_mech"
-	if enemy_air >= 2 and _can_train("aa_vehicle", oil, iron, geo, food, 75, 140, 0, 0, available_producers):
+	if enemy_air >= 2 and _can_train("aa_vehicle", oil, iron, geo, food, faction_id, available_producers):
 		return "aa_vehicle"
 	if enemy_veh >= 3:
-		if tech_tier >= 2 and _can_train("bomber_drone", oil, iron, geo, food, 110, 160, 50, 0, available_producers):
+		if tech_tier >= 2 and _can_train("bomber_drone", oil, iron, geo, food, faction_id, available_producers):
 			return "bomber_drone"
-		if _can_train("rocketbot", oil, iron, geo, food, 25, 85, 0, 0, available_producers):
+		if _can_train("rocketbot", oil, iron, geo, food, faction_id, available_producers):
 			return "rocketbot"
-	if enemy_bld >= 2 and _can_train("artillery", oil, iron, geo, food, 100, 190, 0, 0, available_producers):
+	if enemy_bld >= 2 and _can_train("artillery", oil, iron, geo, food, faction_id, available_producers):
 		return "artillery"
-	if tech_tier >= 2 and _can_train("mbt", oil, iron, geo, food, 90, 180, 0, 0, available_producers):
+	if tech_tier >= 2 and _can_train("mbt", oil, iron, geo, food, faction_id, available_producers):
 		return "mbt"
-	if enemy_inf >= 3 and _can_train("light_tank", oil, iron, geo, food, 60, 130, 0, 0, available_producers):
+	if enemy_inf >= 3 and _can_train("light_tank", oil, iron, geo, food, faction_id, available_producers):
 		return "light_tank"
-	if _can_train("stealthbot", oil, iron, geo, food, 30, 75, 20, 0, available_producers):
+	if _can_train("stealthbot", oil, iron, geo, food, faction_id, available_producers):
 		return "stealthbot"
-	if _can_train("heavybot", oil, iron, geo, food, 10, 80, 0, 0, available_producers):
+	if _can_train("heavybot", oil, iron, geo, food, faction_id, available_producers):
 		return "heavybot"
-	if _can_produce("riflebot", available_producers):
+	if _can_train("riflebot", oil, iron, geo, food, faction_id, available_producers):
 		return "riflebot"
 	# Fallback if only specialized producers exist (e.g. airfield-only or docks-only).
-	if _can_train("light_tank", oil, iron, geo, food, 60, 130, 0, 0, available_producers):
+	if _can_train("light_tank", oil, iron, geo, food, faction_id, available_producers):
 		return "light_tank"
-	if _can_train("scout_drone", oil, iron, geo, food, 40, 60, 10, 0, available_producers):
+	if _can_train("scout_drone", oil, iron, geo, food, faction_id, available_producers):
 		return "scout_drone"
-	if _can_train("patrol_boat", oil, iron, geo, food, 50, 110, 0, 0, available_producers):
+	if _can_train("patrol_boat", oil, iron, geo, food, faction_id, available_producers):
 		return "patrol_boat"
-	return "riflebot"
+	# Nothing affordable/producible right now: report honestly instead of
+	# naming riflebot, which the host pipeline would reject anyway.
+	return ""
 
 static func select_next_building(
 	building_counts: Dictionary, pop_used: int, pop_cap: int, faction_id: int = -1,
@@ -483,6 +505,23 @@ static func select_next_building(
 			return "radar"
 		if int(enemy_counts.get("air", 0)) >= 2 and turrets + missile_towers < 2:
 			return "turret"
+
+	# Tier-3 apex chain: once a tier-2 mech factory (canonical or the legacy
+	# "factory" alias) exists and tech tier allows, apex production needs
+	# mech_factory_3 first. Building it legally requires an
+	# adv_engineerbot, which choose_production_unit trains as soon as a
+	# tier-2 factory exists; until then the game-side builder check
+	# rejects placement and the AI retries next tick.
+	var mf2_count := int(building_counts.get("mech_factory_2", 0)) + factory
+	if tech_tier >= 2 and mf2_count >= 1:
+		if int(building_counts.get("mech_factory_3", 0)) < 1:
+			return "mech_factory_3"
+		if faction_id in [Faction.Id.THALASSA, Faction.Id.PELAGIC] and has_water \
+				and int(building_counts.get("advanced_shipyard", 0)) < 1:
+			return "advanced_shipyard"
+		if faction_id in [Faction.Id.AERODYNE, Faction.Id.VESPER] \
+				and int(building_counts.get("aeries_2", 0)) < 1:
+			return "aeries_2"
 
 	# Faction-aware build orders (NPCs 4-7 and corporations 0-3).
 	match faction_id:

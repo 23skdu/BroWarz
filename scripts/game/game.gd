@@ -1803,9 +1803,20 @@ func apply_command(cmd: Dictionary, internal: bool = false) -> bool:
 		"laser", "nuke":
 			# Team ownership is enforced by the host pipeline for relayed input;
 			# local input always carries this client's authoritative team.
+			# The Strategic Uplinks tech is necessary but not sufficient: the
+			# weapon system itself must exist — a live orbital_uplink for the
+			# laser, a live silo (or ballistic submarine) for the nuke.
 			if not team_has_tech(team, "strategic_uplinks"):
 				if is_instance_valid(status_label):
 					status_label.text = "Research Strategic Uplinks (Orbital & Nuke) first"
+				return false
+			if ctype == "laser" and _count_team_buildings(team, "orbital_uplink") < 1:
+				if is_instance_valid(status_label):
+					status_label.text = "Build an Orbital Laser Uplink first"
+				return false
+			if ctype == "nuke" and _count_team_buildings(team, "silo") < 1 and not _team_has_ballistic_sub(team):
+				if is_instance_valid(status_label):
+					status_label.text = "Build a Nuclear Silo first"
 				return false
 			var target := _cmd_world_target(cmd)
 			ok = _player_fire_orbital_laser(target, team) if ctype == "laser" else _player_fire_nuke(target, team)
@@ -2026,6 +2037,13 @@ func _demolish_selected_building() -> void:
 			"target_x": selected_building.global_position.x,
 			"target_y": selected_building.global_position.y,
 		})
+
+## A ballistic submarine counts as a mobile nuclear launch platform.
+func _team_has_ballistic_sub(team: int) -> bool:
+	for u in _get_team_units(team):
+		if is_instance_valid(u) and not u.is_exploding and u.stats != null and String(u.stats.id) == "ballistic_sub":
+			return true
+	return false
 
 func _team_has_builder_for(team: int, bid: String) -> bool:
 	if not UnitRegistry.requires_advanced_builder(bid):
@@ -4135,7 +4153,7 @@ func _classify_units(unit_list: Array) -> Dictionary:
 	var counts := {
 		"infantry": 0, "vehicle": 0, "naval": 0, "air": 0,
 		"stealth": 0, "submerged": 0, "worker": 0, "scout": 0,
-		"anti_air": 0, "siege": 0, "total": 0,
+		"anti_air": 0, "siege": 0, "total": 0, "adv_engineer": 0,
 	}
 	for u in unit_list:
 		if not is_instance_valid(u) or u.stats == null:
@@ -4155,6 +4173,8 @@ func _classify_units(unit_list: Array) -> Dictionary:
 		if int(u.stats.armor_class) == Damage.ArmorClass.SUBMERGED:
 			counts["submerged"] += 1
 		var role := AI.unit_role(uid, uclass, float(u.stats.range_px), bool(u.stats.stealth))
+		if uid == "adv_engineerbot":
+			counts["adv_engineer"] += 1
 		if role == "worker":
 			counts["worker"] += 1
 		elif role == "scout":

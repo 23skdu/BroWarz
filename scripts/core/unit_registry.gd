@@ -114,18 +114,23 @@ static func producer_ids_for_unit(unit_id: String, unit_class: int = 0) -> Array
 			return ["hq", "mech_factory_1", "barracks"]
 		"adv_engineerbot", "apc", "mbt", "artillery", "aa_vehicle":
 			return ["mech_factory_2", "factory"]
+		# Apex armor is tier-3 only: the legacy "factory" alias (tier-2
+		# equivalent) must not produce it.
 		"heavy_tank", "heavy_mech", "siege_mech":
-			return ["mech_factory_3", "factory"]
+			return ["mech_factory_3"]
 		"patrol_boat", "landing_craft", "hovercraft", "frogbot":
 			return ["docks", "shipyard"]
 		"corvette", "attack_sub", "cruiser":
 			return ["shipyard", "advanced_shipyard"]
+		# Capital ships are tier-3 only (advanced_shipyard, built by an
+		# adv_engineerbot); the tier-2 shipyard no longer substitutes.
 		"battleship", "aircraft_carrier", "ballistic_sub":
-			return ["advanced_shipyard", "shipyard"]
+			return ["advanced_shipyard"]
 		"scout_drone", "fighter_drone":
 			return ["aeries_1", "aeries_2", "airfield"]
+		# Bombers/AWACS are tier-2 airframes: aeries_2 only.
 		"bomber_drone", "awacs":
-			return ["aeries_2", "aeries_1", "airfield"]
+			return ["aeries_2"]
 		# NPC-exclusive hulls: every one has at least one ordinary producer so
 		# AI teams can field them after their faction-specific build order.
 		"ufo_wisp", "ufo_talon", "ufo_nova":
@@ -133,11 +138,11 @@ static func producer_ids_for_unit(unit_id: String, unit_class: int = 0) -> Array
 		"abyssal_trireme", "nereid_raider":
 			return ["shipyard", "docks", "advanced_shipyard"]
 		"leviathan_carrier":
-			return ["shipyard", "advanced_shipyard", "docks"]
+			return ["advanced_shipyard"]
 		"bone_legionary", "ghoul_stalker", "lumen_operative":
 			return ["barracks", "mech_factory_1"]
 		"lichen_colossus":
-			return ["factory", "mech_factory_2", "mech_factory_3"]
+			return ["mech_factory_3"]
 		"lumen_oracle":
 			return ["research_lab", "airfield", "aeries_1", "aeries_2"]
 		"lumen_enforcer":

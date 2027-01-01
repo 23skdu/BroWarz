@@ -45,7 +45,7 @@ func test_spectator_aggression_and_scout_route():
 	assert_eq(route[1], Vector2(100, 100))
 
 func test_counter_production_and_tactics():
-	var w = {Economy.Res.OIL: 200, Economy.Res.IRON: 350, Economy.Res.GEOTHERMAL: 150}
+	var w = {Economy.Res.OIL: 200, Economy.Res.IRON: 350, Economy.Res.GEOTHERMAL: 150, Economy.Res.FOOD: 100}
 	assert_eq(AI.choose_production_unit(w, {"air": 3}, 1), "aa_vehicle")
 	assert_eq(AI.choose_production_unit(w, {"vehicle": 4}, 2), "bomber_drone")
 	assert_eq(AI.choose_production_unit(w, {}, 3), "heavy_mech")
@@ -53,6 +53,9 @@ func test_counter_production_and_tactics():
 	assert_eq(AI.select_next_building({}, 5, 20), "barracks")
 	assert_eq(AI.select_next_building({"barracks": 1}, 5, 20), "extractor")
 	assert_eq(AI.select_next_building({"extractor": 2, "barracks": 1}, 5, 20), "factory")
+	# With a tier-2 factory online at tech tier 2, the apex chain is next.
+	assert_eq(AI.select_next_building({"extractor": 2, "barracks": 1, "factory": 1}, 5, 20, -1, 999.0, {}, true, 2), "mech_factory_3")
+	assert_eq(AI.select_next_building({"extractor": 2, "barracks": 1, "factory": 1, "mech_factory_3": 1, "shipyard": 1}, 5, 20, Faction.Id.PELAGIC, 999.0, {}, true, 2), "advanced_shipyard")
 	assert_eq(AI.choose_tactical_state(2, 1, 5), "defend")
 	assert_eq(AI.choose_tactical_state(6, 0, 5), "attack")
 	assert_eq(AI.choose_tactical_state(3, 0, 5), "harass")
@@ -163,7 +166,17 @@ func test_power_threat_and_producer_aware_macro():
 	assert_eq(AI.choose_production_unit(rich, {"air": 3}, 1, -1, {"worker": 1}, ["barracks"]), "stealthbot")
 	assert_eq(AI.choose_production_unit(rich, {}, 1, -1, {"worker": 0, "total": 4}, ["barracks"]), "sapperbot")
 	assert_eq(AI.choose_production_unit(rich, {"submerged": 1}, 1, -1, {"naval": 0}, ["shipyard"]), "corvette")
-	assert_eq(AI.choose_production_unit(rich, {"stealth": 2}, 1, -1, {"scout": 0}, ["airfield"]), "awacs")
+	assert_eq(AI.choose_production_unit(rich, {"stealth": 2}, 1, -1, {"scout": 0}, ["aeries_2"]), "awacs")
+	# AWACS is tier-2 airframe now: an aeries_1/airfield cannot produce it.
+	assert_ne(AI.choose_production_unit(rich, {"stealth": 2}, 1, -1, {"scout": 0}, ["airfield"]), "awacs")
+	# Registry-driven affordability: an empty wallet buys nothing (no
+	# unconditional riflebot fallback), and a tier-2 factory without an
+	# adv_engineerbot makes training one the priority.
+	assert_eq(AI.choose_production_unit({}, {}, 1), "")
+	var broke := {Economy.Res.OIL: 0, Economy.Res.IRON: 0, Economy.Res.GEOTHERMAL: 0, Economy.Res.FOOD: 0}
+	assert_eq(AI.choose_production_unit(broke, {}, 3), "")
+	assert_eq(AI.choose_production_unit(rich, {}, 2, -1, {"worker": 1, "adv_engineer": 0, "total": 5}, ["mech_factory_2"]), "adv_engineerbot")
+	assert_eq(AI.choose_production_unit(rich, {}, 2, -1, {"worker": 1, "adv_engineer": 1, "total": 5}, ["mech_factory_2"]), "mbt")
 
 func test_force_ratio_and_geometric_tactical_helpers():
 	# Outgunned squad regroups/harasses instead of suiciding; superior force attacks.

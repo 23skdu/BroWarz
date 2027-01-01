@@ -628,6 +628,8 @@ func test_ai_builds_power_plant_extractors_on_deposits_and_executes_combined_arm
 	# Hard AI with strategic_uplinks fires Orbital Laser at dense visible enemy cluster
 	# without locking out the human player's laser_cooldown.
 	game.team_unlocked_tech[1] = ["reactive_armor", "railgun_cal", "super_heavy", "strategic_uplinks"]
+	# Strategic weapons now require the physical weapon system, not just tech.
+	game._spawn_building_by_id("orbital_uplink", hq1.global_position + Vector2(120, 120), 1)
 	var cluster_pos := hq1.global_position + Vector2(-180, -120)
 	var target_hq_proxy: Node2D = game._spawn_building_by_id("factory", cluster_pos, 0)
 	game._spawn_building_by_id("barracks", cluster_pos + Vector2(32, 0), 0)

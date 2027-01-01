@@ -52,6 +52,16 @@ func test_builder_requirements_and_producers():
 	assert_true("docks" in UnitRegistry.producer_ids_for_unit("frogbot", 5))
 	assert_true("advanced_shipyard" in UnitRegistry.producer_ids_for_unit("battleship", 2))
 	assert_true("aeries_2" in UnitRegistry.producer_ids_for_unit("bomber_drone", 3))
+	# Apex units are tier-3 only: tier-2 aliases no longer substitute.
+	assert_false("factory" in UnitRegistry.producer_ids_for_unit("heavy_mech", 7))
+	assert_false("factory" in UnitRegistry.producer_ids_for_unit("heavy_tank", 1))
+	assert_false("shipyard" in UnitRegistry.producer_ids_for_unit("battleship", 2))
+	assert_false("shipyard" in UnitRegistry.producer_ids_for_unit("aircraft_carrier", 2))
+	assert_false("aeries_1" in UnitRegistry.producer_ids_for_unit("bomber_drone", 3))
+	assert_false("airfield" in UnitRegistry.producer_ids_for_unit("awacs", 3))
+	assert_false("shipyard" in UnitRegistry.producer_ids_for_unit("leviathan_carrier", 2))
+	# Tier-2 outputs keep their alias producers (factory == mech_factory_2).
+	assert_true("factory" in UnitRegistry.producer_ids_for_unit("mbt", 1))
 
 func test_transport_capacity_and_embark_rules():
 	assert_eq(UnitRegistry.transport_capacity("landing_craft"), 4)

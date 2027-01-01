@@ -343,7 +343,15 @@ func test_strategic_weapons_require_strategic_uplinks():
 	game.team_unlocked_tech[0] = ["strategic_uplinks"]
 	ResourceManager.get_wallet(0)[Economy.Res.GEOTHERMAL] = 1000
 	ResourceManager.get_wallet(0)[Economy.Res.OIL] = 1000
+	# Tech alone is not enough: the weapon system building must exist.
+	assert_false(game.apply_command({"type": "laser", "team": 0, "target_x": 500, "target_y": 500}))
+	var hq: Node2D = game._find_team_hq(0)
+	game._spawn_building_by_id("orbital_uplink", hq.global_position + Vector2(160, 0), 0)
 	assert_true(game.apply_command({"type": "laser", "team": 0, "target_x": 500, "target_y": 500}))
+	# Nuke needs a silo (or ballistic sub); the uplink does not substitute.
+	assert_false(game.apply_command({"type": "nuke", "team": 0, "x": 500.0, "y": 500.0}))
+	game._spawn_building_by_id("silo", hq.global_position + Vector2(0, 160), 0)
+	assert_true(game.apply_command({"type": "nuke", "team": 0, "x": 900.0, "y": 900.0}))
 
 func test_minimap_ping_is_wired_to_tactical_pings():
 	var game := _new_game()
@@ -690,6 +698,7 @@ func test_patrol_guard_formations_and_nuke_early_warning():
 		Economy.Res.GEOTHERMAL: 5000, Economy.Res.FOOD: 5000,
 	}
 	var strike_pos := Vector2(640.0, 640.0)
+	game._spawn_building_by_id("silo", hq.global_position + Vector2(0, 200), 0)
 	var enemy_target: Node2D = game._spawn_unit_by_id("riflebot", strike_pos, 1)
 	var initial_hp: int = int(enemy_target.hp)
 	assert_true(game.apply_command({"type": "nuke", "team": 0, "x": strike_pos.x, "y": strike_pos.y}))
@@ -869,6 +878,38 @@ func test_population_cap_blocks_training_and_cancel_refunds_cost():
 	}))
 	assert_eq(barracks.production_queue.size(), 0)
 	assert_eq(int(wallet[Economy.Res.IRON]), iron_before, "queued cancel must refund in full")
+
+func test_tier3_building_requires_trained_adv_engineerbot():
+	var game := _new_game()
+	var hq: Node2D = game._find_team_hq(0)
+	var wallet := ResourceManager.get_wallet(0)
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		wallet[res] = 5000
+	game.team_unlocked_tech[0] = ["super_heavy"]
+	# Without an adv_engineerbot anywhere, tier-3 construction is rejected.
+	# Pick a verifiably free tile so placement validity is not the variable.
+	var site_tile: Vector2i = game._find_free_build_tile(0, "mech_factory_3", Vector2i(3, 3), hq.global_position)
+	assert_gt(site_tile.x, 0)
+	var site := Vector2(float(site_tile.x) * 16.0, float(site_tile.y) * 16.0)
+	assert_false(game.apply_command({
+		"type": "build", "team": 0, "id": "mech_factory_3",
+		"target_x": site.x, "target_y": site.y,
+	}))
+	# Train one from a tier-2 factory, then the same order succeeds.
+	game._spawn_building_by_id("mech_factory_2", hq.global_position + Vector2(128, 0), 0)
+	assert_true(game.apply_command({"type": "train", "team": 0, "id": "adv_engineerbot"}))
+	var mf3_count := 0
+	for b in get_tree().get_nodes_in_group("buildings"):
+		if is_instance_valid(b) and int(b.team) == 0 and b.stats != null and String(b.stats.id) == "mech_factory_3":
+			mf3_count += 1
+	assert_eq(mf3_count, 0, "tier-3 must not appear before the builder exists")
+	# The queued adv_engineerbot is not alive yet, so still rejected; spawn
+	# the finished unit (as production completion would) and retry.
+	game._spawn_unit_by_id("adv_engineerbot", site + Vector2(32, 0), 0)
+	assert_true(game.apply_command({
+		"type": "build", "team": 0, "id": "mech_factory_3",
+		"target_x": site.x, "target_y": site.y,
+	}))
 
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
