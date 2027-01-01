@@ -74,6 +74,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `building.gd` — StaticBody2D building with HP, production queue and rally flags, turret targeting/firing, damage, destruction, and queue drawing.
 - `game.gd` — Main match scene orchestrating map/camera/HUD/input, units/buildings, economy, research, AI, networking, fog, replay, save/load, and victory.
 - `economy_service.gd` — Extractor/farm bonuses, team power summaries, deposit harvesting, and the power-efficiency tick (extracted from game.gd).
+- `game_loop.gd` — Per-frame match loop extracted from game.gd _process (cooldowns, fog refresh, wildlife, pending nukes, live replay, checksum broadcast, economy/AI ticks, eel hazard, camera pan).
 - `hud_builder.gd` — HUD construction extracted from game.gd (command bar, full palette, pause/victory panels, minimap/inspector/chat wiring) operating on the game via duck-typed references.
 - `lobby_rpc.gd` — Peer lifecycle, host migration/reconnect, and per-frame watchdogs extracted from NetworkManager (thin signal stubs remain on the autoload).
 - `match_start.gd` — Match-start sequencing (lobby staging, WebRTC readiness gate, match entry, pure-manual finish) extracted from NetworkManager.
