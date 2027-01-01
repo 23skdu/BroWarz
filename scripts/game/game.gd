@@ -1093,8 +1093,7 @@ func _spawn_starting_bases() -> void:
 	# Starting buildings occupy their tiles so players cannot build on top of them.
 	for b in starters:
 		if is_instance_valid(b) and b.stats != null:
-			var origin := Vector2i(int(b.global_position.x / TILE_SIZE), int(b.global_position.y / TILE_SIZE))
-			Placement.occupy(occupied_tiles, b.stats.footprint, origin)
+			Placement.occupy(occupied_tiles, b.stats.footprint, _building_origin(b.global_position, b.stats.footprint))
 
 	# Open the camera on the player's actual spawn rather than a fixed corner.
 	if camera != null:
@@ -2205,6 +2204,11 @@ func on_building_destroyed(b: Node2D) -> void:
 	_apply_building_bonus(b, false)
 	if is_instance_valid(b):
 		record_match_stat(int(b.team), "buildings_lost", 1)
+		# Free the footprint tiles so the site can be rebuilt on; previously
+		# Placement.free_footprint was never called and destroyed buildings
+		# blocked their tiles for the rest of the match.
+		if b.stats != null:
+			Placement.free_footprint(occupied_tiles, b.stats.footprint, _building_origin(b.global_position, b.stats.footprint))
 
 func _init_match_stats() -> void:
 	match_stats.clear()
@@ -2473,6 +2477,16 @@ func _find_free_build_tile(
 				return tile
 	return Vector2i(-1, -1)
 
+## Tile origin (top-left footprint tile) for a building CENTERED at `pos`.
+## Every occupancy site (click placement, ghost preview, starting bases,
+## quickload, destruction freeing) derives the origin this way so the
+## tiles reserved are exactly the tiles later freed — the old code
+## occupied from the center tile toward +x/+y at spawn/load sites while
+## click-placement reserved from the clicked tile, shifting footprints.
+func _building_origin(pos: Vector2, footprint: Vector2i) -> Vector2i:
+	var tile := Vector2i(int(pos.x / TILE_SIZE), int(pos.y / TILE_SIZE))
+	return tile - Vector2i(footprint.x / 2, footprint.y / 2)
+
 func _build_structure_for_team(team: int, bid: String, world_pos: Vector2 = Vector2.INF) -> bool:
 	var bs := GameManager.registry.get_building(bid)
 	if bs == null:
@@ -2499,7 +2513,7 @@ func _build_structure_for_team(team: int, bid: String, world_pos: Vector2 = Vect
 			if team == 0 and is_instance_valid(status_label):
 				status_label.text = "Move a sapper near the site to build %s" % bid
 			return false
-		var origin := Vector2i(int(target_pos.x / TILE_SIZE), int(target_pos.y / TILE_SIZE))
+		var origin := _building_origin(target_pos, bs.footprint)
 		if not Placement.can_place_building(map_data, bid, bs.footprint, origin, occupied_tiles):
 			if team == 0 and is_instance_valid(status_label):
 				status_label.text = "Cannot place %s here (blocked or invalid terrain)" % bid
@@ -3290,8 +3304,7 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 		b.has_rally = bool(rec.get("has_rally", false))
 		if b.has_method("_refresh_queue_label"):
 			b._refresh_queue_label()
-		var origin := Vector2i(int(pos.x / TILE_SIZE), int(pos.y / TILE_SIZE))
-		Placement.occupy(occupied_tiles, b.stats.footprint, origin)
+		Placement.occupy(occupied_tiles, b.stats.footprint, _building_origin(pos, b.stats.footprint))
 	# Base rates in the save already include these bonuses; re-track them so a
 	# later demolition revokes exactly what was restored.
 	_rebuild_building_bonuses()
@@ -4630,9 +4643,9 @@ func _draw():
 	# Interactive placement ghost & tactical cursor/pings
 	if not pending_build_id.is_empty() and map_data != null:
 		var mpos := _world_mouse_pos(get_viewport().get_mouse_position())
-		var origin := Vector2i(int(mpos.x / TILE_SIZE), int(mpos.y / TILE_SIZE))
 		var bs := GameManager.registry.get_building(pending_build_id)
 		var fp := bs.footprint if bs != null else Vector2i(2, 2)
+		var origin := _building_origin(mpos, fp)
 		var ok := Placement.can_place_building(map_data, pending_build_id, fp, origin, occupied_tiles)
 		var gcol := Color(0.2, 1.0, 0.35, 0.45) if ok else Color(1.0, 0.2, 0.2, 0.45)
 		draw_rect(Rect2(float(origin.x) * TILE_SIZE, float(origin.y) * TILE_SIZE, float(fp.x) * TILE_SIZE, float(fp.y) * TILE_SIZE), gcol, true)

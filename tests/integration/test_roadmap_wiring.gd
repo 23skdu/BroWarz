@@ -994,6 +994,39 @@ func test_shift_queued_orders_and_multipoint_patrol():
 	assert_eq(unit.patrol_points.size(), 0)
 	assert_false(bool(unit.patrol_active))
 
+func test_building_footprint_freed_on_destruction_and_origin_centered():
+	var game := _new_game()
+	var hq: Node2D = game._find_team_hq(0)
+	# Starting HQ occupancy is centered on its tile, not swept SE from it.
+	var hq_tile := Vector2i(int(hq.global_position.x / 16.0), int(hq.global_position.y / 16.0))
+	var hq_origin: Vector2i = game._building_origin(hq.global_position, hq.stats.footprint)
+	assert_eq(hq_origin, hq_tile - Vector2i(1, 1))
+	assert_true(bool(game.occupied_tiles.get(hq_origin, false)))
+	assert_false(bool(game.occupied_tiles.get(hq_tile + Vector2i(2, 2), false)))
+
+	var wallet := ResourceManager.get_wallet(0)
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		wallet[res] = 5000
+	var tile: Vector2i = game._find_free_build_tile(0, "turret", Vector2i(1, 1), hq.global_position)
+	assert_gt(tile.x, 0)
+	var site := Vector2(float(tile.x) * 16.0 + 8.0, float(tile.y) * 16.0 + 8.0)
+	assert_true(game.apply_command({
+		"type": "build", "team": 0, "id": "turret",
+		"target_x": site.x, "target_y": site.y,
+	}))
+	assert_true(bool(game.occupied_tiles.get(tile, false)), "built turret must reserve its tile")
+	assert_false(Placement.can_place_building(game.map_data, "turret", Vector2i(1, 1), tile, game.occupied_tiles))
+	# Demolish it: the tile must be freed for reuse.
+	assert_true(game.apply_command({
+		"type": "demolish", "team": 0, "target_x": site.x, "target_y": site.y,
+	}))
+	assert_false(bool(game.occupied_tiles.get(tile, false)), "destroyed building must free its footprint")
+	assert_true(Placement.can_place_building(game.map_data, "turret", Vector2i(1, 1), tile, game.occupied_tiles))
+	assert_true(game.apply_command({
+		"type": "build", "team": 0, "id": "turret",
+		"target_x": site.x, "target_y": site.y,
+	}), "the freed site must be buildable again")
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]
