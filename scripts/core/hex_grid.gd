@@ -49,12 +49,16 @@ func distance(a: Vector2i, b: Vector2i) -> int:
 	var br := b.y
 	return int((absi(aq - bq) + absi(aq + ar - bq - br) + absi(ar - br)) * 0.5)
 
-func hex_path(start: Vector2i, goal: Vector2i, passable: Callable) -> Array[Vector2i]:
-	# A* over hex grid
+## A* over hex grid. `cost` (optional) prices each step into `nb`
+## (e.g. MapData.movement_cost); infinite costs are impassable.
+## `heuristic_scale` should be <= the minimum step cost for optimality
+## (terrain costs bottom out at 0.8, so live callers pass 0.8).
+func hex_path(start: Vector2i, goal: Vector2i, passable: Callable, cost: Callable = Callable(), heuristic_scale: float = 1.0) -> Array[Vector2i]:
+	var use_cost := cost.is_valid()
 	var open: Array = [start]
 	var came_from: Dictionary = {}
-	var g_score: Dictionary = {start: 0}
-	var f_score: Dictionary = {start: distance(start, goal)}
+	var g_score: Dictionary = {start: 0.0}
+	var f_score: Dictionary = {start: float(distance(start, goal)) * heuristic_scale}
 	while open.size() > 0:
 		# find lowest f
 		var current = open[0]
@@ -75,11 +79,16 @@ func hex_path(start: Vector2i, goal: Vector2i, passable: Callable) -> Array[Vect
 		for nb in neighbors(current):
 			if not passable.call(nb):
 				continue
-			var tentative = g_score.get(current, 999999) + 1
-			if tentative < g_score.get(nb, 999999):
+			var step_cost := 1.0
+			if use_cost:
+				step_cost = float(cost.call(nb))
+				if is_inf(step_cost) or step_cost < 0.0:
+					continue
+			var tentative: float = float(g_score.get(current, 999999.0)) + step_cost
+			if tentative < float(g_score.get(nb, 999999.0)):
 				came_from[nb] = current
 				g_score[nb] = tentative
-				f_score[nb] = tentative + distance(nb, goal)
+				f_score[nb] = tentative + float(distance(nb, goal)) * heuristic_scale
 				if not open.has(nb):
 					open.append(nb)
 	return []

@@ -759,7 +759,11 @@ func move_to(pos: Vector2, is_attack_move: bool = false, clear_orders: bool = tr
 		path_index = 0
 		target_pos = hex_path[0]
 	else:
-		target_pos = hex_grid.hex_to_world(hex_grid.world_to_hex(goal))
+		# Unreachable destination: cancel the order rather than beelining
+		# through impassable terrain/buildings toward the raw goal point.
+		has_target = false
+		attack_move = false
+		target_pos = global_position
 
 ## Focus fire: chase one specific enemy unit/building until it dies or a
 ## new explicit order supersedes this one.
@@ -829,11 +833,30 @@ func _build_hex_path(goal_world: Vector2) -> void:
 		if GameManager.is_tile_blocked(tx, ty, uclass):
 			return false
 		return MapData.is_passable(GameManager.current_map.get_terrain(tx, ty), uclass, heavy)
-	var hexes := hex_grid.hex_path(start_hex, goal_hex, passable)
+	# Terrain-weighted A*: roads/bridges (0.8) are preferred over swamp/
+	# forest shortcuts when the detour is cheaper overall.
+	var cost := func(h: Vector2i) -> float:
+		var wpos := hex_grid.hex_to_world(h)
+		var tx := int(wpos.x / 16.0)
+		var ty := int(wpos.y / 16.0)
+		if not GameManager.current_map.in_bounds(tx, ty):
+			return INF
+		return MapData.movement_cost(GameManager.current_map.get_terrain(tx, ty), uclass, heavy)
+	var hexes := hex_grid.hex_path(start_hex, goal_hex, passable, cost, 0.8)
+	if hexes.is_empty() and passable.call(goal_hex) == false:
+		# Goal tile itself is unreachable terrain (e.g. tank ordered onto
+		# sea): retarget the nearest standable tile and retry once.
+		var gtx := clampi(int(goal_world.x / 16.0), 0, GameManager.current_map.width - 1)
+		var gty := clampi(int(goal_world.y / 16.0), 0, GameManager.current_map.height - 1)
+		var free_tile := GameManager.nearest_free_tile(gtx, gty, uclass)
+		if free_tile != Vector2i(gtx, gty) or not MapData.is_passable(GameManager.current_map.get_terrain(gtx, gty), uclass, heavy):
+			var free_hex := hex_grid.world_to_hex(Vector2(float(free_tile.x) * 16.0 + 8.0, float(free_tile.y) * 16.0 + 8.0))
+			if passable.call(free_hex):
+				hexes = hex_grid.hex_path(start_hex, free_hex, passable, cost, 0.8)
 	for h in hexes:
 		hex_path.append(hex_grid.hex_to_world(h))
-	if hex_path.is_empty():
-		hex_path.append(hex_grid.hex_to_world(goal_hex))
+	# No beeline fallback: an empty path means unreachable — move_to
+	# cancels the order instead of driving through impassable terrain.
 
 func stop_command() -> void:
 	has_target = false

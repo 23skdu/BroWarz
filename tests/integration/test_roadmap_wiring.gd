@@ -1309,6 +1309,24 @@ func test_map_editor_noop_undo_suppression_and_mirror_hq():
 	assert_eq(editor.map_data.get_hq_spawn(2), Vector2i(2, 13))
 	assert_eq(editor.map_data.get_hq_spawn(3), Vector2i(13, 13))
 
+func test_unreachable_move_order_is_cancelled_not_beelined():
+	var game := _new_game()
+	# Find a tile impassable to infantry (mountain/sea/river) on this map.
+	var bad_tile := Vector2i(-1, -1)
+	for y in range(game.map_data.height):
+		for x in range(game.map_data.width):
+			var t: int = game.map_data.get_terrain(x, y)
+			if t == MapData.Terrain.MOUNTAIN or t == MapData.Terrain.SEA:
+				bad_tile = Vector2i(x, y)
+				break
+		if bad_tile.x >= 0:
+			break
+	assert_gt(bad_tile.x, 0, "test map must contain impassable terrain")
+	var unit: Node2D = game._spawn_unit_by_id("riflebot", Vector2(400, 400), 0)
+	unit.move_to(Vector2(float(bad_tile.x) * 16.0 + 8.0, float(bad_tile.y) * 16.0 + 8.0), false)
+	assert_false(bool(unit.has_target), "unreachable orders cancel instead of beelining")
+	assert_true(unit.hex_path.is_empty())
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]
