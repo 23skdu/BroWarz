@@ -5,6 +5,7 @@ extends RefCounted
 const BuildingInspectorRef := preload("res://scripts/ui/building_inspector.gd")
 const UnitInspectorRef := preload("res://scripts/ui/unit_inspector.gd")
 const ChatPanelRef := preload("res://scripts/ui/chat_panel.gd")
+const TutorialRef := preload("res://scripts/core/tutorial.gd")
 
 ## HUD construction extracted from game.gd: command bar, full
 ## palette, pause/victory panels, chat drawer wiring, game.minimap and
@@ -273,3 +274,146 @@ static func build_victory_panel(game) -> void:
 		SceneManager.goto_scene("res://scenes/main_menu.tscn")
 	)
 
+## HUD refresh + tooltip/stance callbacks moved from game.gd (F32).
+static func cost_text(cost: Dictionary) -> String:
+	var names := {Economy.Res.OIL: "Oil", Economy.Res.IRON: "Iron", Economy.Res.GEOTHERMAL: "Geo", Economy.Res.FOOD: "Food"}
+	var parts: Array[String] = []
+	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
+		var amt := int(cost.get(res, 0))
+		if amt > 0:
+			parts.append("%s %d" % [names[res], amt])
+	return " · ".join(parts) if not parts.is_empty() else "Free"
+
+static func unit_tooltip(game, uid: String) -> String:
+	var s := GameManager.registry.get_unit(uid)
+	if s == null:
+		return uid
+	var cost: Dictionary = game._wallet_cost(Faction.effective_unit_cost(GameManager.faction_for_team(GameManager.local_team), s))
+	return "%s\nCost: %s\nHP %d · Dmg %d · Range %.0f · Build %.1fs · Pop %d" % [
+		s.display_name, cost_text(cost), int(s.hp), int(s.base_damage), float(s.range_px), float(s.build_time), int(s.pop_cost),
+	]
+
+static func building_tooltip(game, bid: String) -> String:
+	var bs := GameManager.registry.get_building(bid)
+	if bs == null:
+		return bid
+	return "%s\nCost: %s\nHP %d · Build %.1fs" % [
+		bs.display_name, cost_text(game._wallet_cost(bs.cost_dict())), int(bs.hp), float(bs.build_time),
+	]
+
+## The first seven command-bar buttons are the 1-7 train hotkeys.
+static func apply_train_button_tooltips(game, btn_bar: Container) -> void:
+	var hotkey_units := ["riflebot", "rocketbot", "stealthbot", "mbt", "aa_vehicle", "fighter_drone", "hovercraft"]
+	var idx := 0
+	for child in btn_bar.get_children():
+		if idx >= hotkey_units.size():
+			break
+		if child is Button:
+			(child as Button).tooltip_text = unit_tooltip(game, hotkey_units[idx])
+			idx += 1
+
+## UnitInspector stance buttons route through the normal pipelines.
+static func on_unit_stance_requested(game, stance: String) -> void:
+	var ids: Array = game._selected_unit_ids()
+	if ids.is_empty():
+		return
+	match stance:
+		"hold":
+			game.submit_player_command({"type": "hold", "unit_ids": ids})
+		"stop":
+			game.submit_player_command({"type": "stop", "unit_ids": ids})
+		"patrol":
+			game._enter_target_mode("patrol")
+		"guard":
+			game._enter_target_mode("guard")
+
+## Refresh the tutorial objective label from latched live-play flags.
+static func update_tutorial_hud(game) -> void:
+	if not GameManager.tutorial_mode or not is_instance_valid(game.tutorial_label):
+		return
+	var local := GameManager.local_team
+	if not game.selected_units.is_empty():
+		game.tutorial_flags["select"] = true
+	var stats: Dictionary = game.match_stats.get(local, {})
+	if int(stats.get("units_trained", 0)) > 0:
+		game.tutorial_flags["train"] = true
+	var building_total := 0
+	for count in game._get_team_building_counts(local).values():
+		building_total += int(count)
+	if building_total > 1:
+		game.tutorial_flags["build"] = true
+	if TutorialRef.is_complete(game.tutorial_flags):
+		game.tutorial_label.text = "Tutorial complete — good hunting, Commander!"
+		return
+	var step: Dictionary = TutorialRef.current_step(game.tutorial_flags)
+	game.tutorial_label.text = "Tutorial (%d/%d): %s — %s" % [
+		TutorialRef.completed_count(game.tutorial_flags), TutorialRef.STEP_IDS.size(),
+		String(step.get("title", "")), String(step.get("text", "")),
+	]
+
+static func update_hud(game) -> void:
+	if is_instance_valid(game.unit_inspector):
+		var lead: Node2D = null
+		for u in game.selected_units:
+			if is_instance_valid(u) and not u.is_exploding:
+				lead = u
+				break
+		if GameManager.is_spectator or lead == null or game.selected_building != null:
+			game.unit_inspector.inspect(null)
+		else:
+			game.unit_inspector.inspect(lead, game.selected_units.size())
+	if GameManager.tutorial_mode:
+		update_tutorial_hud(game)
+	if is_instance_valid(game.building_inspector):
+		if GameManager.is_spectator or game.selected_building == null or not is_instance_valid(game.selected_building):
+			game.building_inspector.inspect(null)
+		else:
+			game.building_inspector.inspect(game.selected_building, game.get_team_power_efficiency(int(game.selected_building.team)))
+	if GameManager.is_spectator:
+		if is_instance_valid(game.hud_label):
+			game.hud_label.text = "SPECTATOR | Team 0 %s: %d units | Team 1 %s: %d units" % [
+				Faction.name_of(GameManager.faction_for_team(0)), game._get_team_units(0).size(),
+				Faction.name_of(GameManager.faction_for_team(1)), game._get_team_units(1).size(),
+			]
+		if is_instance_valid(game.ai_status_label):
+			var s0: Dictionary = game._ai_state(0)
+			var s1: Dictionary = game._ai_state(1)
+			game.ai_status_label.text = "AI vs AI (%s) | VIEW ONLY | Posture: %s / %s | Tech: T%d / T%d" % [
+				AI.difficulty_name(GameManager.ai_difficulty),
+				str(s0["tactical_state"]).to_upper(), str(s1["tactical_state"]).to_upper(),
+				int(s0["tech_tier"]), int(s1["tech_tier"]),
+			]
+		return
+	if is_instance_valid(game.hud_label):
+		var view_team := maxi(0, GameManager.local_team)
+		var w: Dictionary = ResourceManager.get_wallet(view_team)
+		var r: Dictionary = ResourceManager.rates.get(view_team, {})
+		var p_units: int = game._get_team_units(view_team).size()
+		var p_cap := int(ResourceManager.caps.get(view_team, 20))
+		var pwr: Dictionary = game.get_team_power_summary(view_team)
+		var pwr_pct := int(round(float(pwr["efficiency"]) * 100.0))
+		var view_tech: int = game.player_tech_tier if view_team == 0 else int(game._ai_state(view_team)["tech_tier"])
+		game.hud_label.text = "Corp: %s | Tech: T%d | Pwr: %+d (%d%%) | Oil: %d (+%d/s) | Iron: %d (+%d/s) | Geo: %d (+%d/s) | Food: %d | Units: %d/%d" % [
+			Faction.name_of(GameManager.faction_for_team(view_team)),
+			view_tech,
+			int(round(float(pwr["balance"]))), pwr_pct,
+			int(w.get(Economy.Res.OIL, 0)), int(r.get(Economy.Res.OIL, 0)),
+			int(w.get(Economy.Res.IRON, 0)), int(r.get(Economy.Res.IRON, 0)),
+			int(w.get(Economy.Res.GEOTHERMAL, 0)), int(r.get(Economy.Res.GEOTHERMAL, 0)),
+			int(w.get(Economy.Res.FOOD, 0)),
+			p_units, p_cap
+		]
+	if is_instance_valid(game.ai_status_label):
+		var ai_units: int = game._get_team_units(1).size()
+		var mode_str := "Single Player vs %s AI (%s)" % [
+			AI.difficulty_name(GameManager.ai_difficulty),
+			Faction.name_of(GameManager.ai_faction),
+		] if GameManager.match_mode == GameManager.Mode.SINGLE_PLAYER else (
+			"Co-op vs %s AI (%s)" % [
+				AI.difficulty_name(GameManager.difficulty_for_team(1)),
+				Faction.name_of(GameManager.faction_for_team(1)),
+			] if GameManager.ai_enabled else "Multiplayer P2P"
+		)
+		game.ai_status_label.text = "%s | AI Posture: %s | AI Units: %d | AI Tech: T%d" % [
+			mode_str, game.ai_tactical_state.to_upper(), ai_units, game.ai_tech_tier
+		]

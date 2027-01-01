@@ -567,80 +567,22 @@ func _enter_target_mode(action: String) -> void:
 	InputControllerRef.enter_target_mode(self, action)
 
 func _cost_text(cost: Dictionary) -> String:
-	var names := {Economy.Res.OIL: "Oil", Economy.Res.IRON: "Iron", Economy.Res.GEOTHERMAL: "Geo", Economy.Res.FOOD: "Food"}
-	var parts: Array[String] = []
-	for res in [Economy.Res.OIL, Economy.Res.IRON, Economy.Res.GEOTHERMAL, Economy.Res.FOOD]:
-		var amt := int(cost.get(res, 0))
-		if amt > 0:
-			parts.append("%s %d" % [names[res], amt])
-	return " · ".join(parts) if not parts.is_empty() else "Free"
+	return HudBuilderRef.cost_text(cost)
 
 func _unit_tooltip(uid: String) -> String:
-	var s := GameManager.registry.get_unit(uid)
-	if s == null:
-		return uid
-	var cost := _wallet_cost(Faction.effective_unit_cost(GameManager.faction_for_team(GameManager.local_team), s))
-	return "%s\nCost: %s\nHP %d · Dmg %d · Range %.0f · Build %.1fs · Pop %d" % [
-		s.display_name, _cost_text(cost), int(s.hp), int(s.base_damage), float(s.range_px), float(s.build_time), int(s.pop_cost),
-	]
+	return HudBuilderRef.unit_tooltip(self, uid)
 
 func _building_tooltip(bid: String) -> String:
-	var bs := GameManager.registry.get_building(bid)
-	if bs == null:
-		return bid
-	return "%s\nCost: %s\nHP %d · Build %.1fs" % [
-		bs.display_name, _cost_text(_wallet_cost(bs.cost_dict())), int(bs.hp), float(bs.build_time),
-	]
+	return HudBuilderRef.building_tooltip(self, bid)
 
-## The first seven command-bar buttons are the 1-7 train hotkeys.
 func _apply_train_button_tooltips(btn_bar: Container) -> void:
-	var hotkey_units := ["riflebot", "rocketbot", "stealthbot", "mbt", "aa_vehicle", "fighter_drone", "hovercraft"]
-	var idx := 0
-	for child in btn_bar.get_children():
-		if idx >= hotkey_units.size():
-			break
-		if child is Button:
-			(child as Button).tooltip_text = _unit_tooltip(hotkey_units[idx])
-			idx += 1
+	HudBuilderRef.apply_train_button_tooltips(self, btn_bar)
 
-## UnitInspector stance buttons route through the normal pipelines.
 func _on_unit_stance_requested(stance: String) -> void:
-	var ids := _selected_unit_ids()
-	if ids.is_empty():
-		return
-	match stance:
-		"hold":
-			submit_player_command({"type": "hold", "unit_ids": ids})
-		"stop":
-			submit_player_command({"type": "stop", "unit_ids": ids})
-		"patrol":
-			_enter_target_mode("patrol")
-		"guard":
-			_enter_target_mode("guard")
+	HudBuilderRef.on_unit_stance_requested(self, stance)
 
-## Refresh the tutorial objective label from latched live-play flags.
 func _update_tutorial_hud() -> void:
-	if not GameManager.tutorial_mode or not is_instance_valid(tutorial_label):
-		return
-	var local := GameManager.local_team
-	if not selected_units.is_empty():
-		tutorial_flags["select"] = true
-	var stats: Dictionary = match_stats.get(local, {})
-	if int(stats.get("units_trained", 0)) > 0:
-		tutorial_flags["train"] = true
-	var building_total := 0
-	for count in _get_team_building_counts(local).values():
-		building_total += int(count)
-	if building_total > 1:
-		tutorial_flags["build"] = true
-	if TutorialRef.is_complete(tutorial_flags):
-		tutorial_label.text = "Tutorial complete — good hunting, Commander!"
-		return
-	var step: Dictionary = TutorialRef.current_step(tutorial_flags)
-	tutorial_label.text = "Tutorial (%d/%d): %s — %s" % [
-		TutorialRef.completed_count(tutorial_flags), TutorialRef.STEP_IDS.size(),
-		String(step.get("title", "")), String(step.get("text", "")),
-	]
+	HudBuilderRef.update_tutorial_hud(self)
 
 func _wallet_cost(s_cost: Dictionary) -> Dictionary:
 	return {
@@ -1066,71 +1008,7 @@ func _get_team_building_ids(team: int) -> Array:
 	return TeamQueriesRef.get_team_building_ids(self, team)
 
 func _update_hud() -> void:
-	if is_instance_valid(unit_inspector):
-		var lead: Node2D = null
-		for u in selected_units:
-			if is_instance_valid(u) and not u.is_exploding:
-				lead = u
-				break
-		if GameManager.is_spectator or lead == null or selected_building != null:
-			unit_inspector.inspect(null)
-		else:
-			unit_inspector.inspect(lead, selected_units.size())
-	if GameManager.tutorial_mode:
-		_update_tutorial_hud()
-	if is_instance_valid(building_inspector):
-		if GameManager.is_spectator or selected_building == null or not is_instance_valid(selected_building):
-			building_inspector.inspect(null)
-		else:
-			building_inspector.inspect(selected_building, get_team_power_efficiency(int(selected_building.team)))
-	if GameManager.is_spectator:
-		if is_instance_valid(hud_label):
-			hud_label.text = "SPECTATOR | Team 0 %s: %d units | Team 1 %s: %d units" % [
-				Faction.name_of(GameManager.faction_for_team(0)), _get_team_units(0).size(),
-				Faction.name_of(GameManager.faction_for_team(1)), _get_team_units(1).size(),
-			]
-		if is_instance_valid(ai_status_label):
-			var s0 := _ai_state(0)
-			var s1 := _ai_state(1)
-			ai_status_label.text = "AI vs AI (%s) | VIEW ONLY | Posture: %s / %s | Tech: T%d / T%d" % [
-				AI.difficulty_name(GameManager.ai_difficulty),
-				str(s0["tactical_state"]).to_upper(), str(s1["tactical_state"]).to_upper(),
-				int(s0["tech_tier"]), int(s1["tech_tier"]),
-			]
-		return
-	if is_instance_valid(hud_label):
-		var view_team := maxi(0, GameManager.local_team)
-		var w := ResourceManager.get_wallet(view_team)
-		var r: Dictionary = ResourceManager.rates.get(view_team, {})
-		var p_units := _get_team_units(view_team).size()
-		var p_cap := int(ResourceManager.caps.get(view_team, 20))
-		var pwr := get_team_power_summary(view_team)
-		var pwr_pct := int(round(float(pwr["efficiency"]) * 100.0))
-		var view_tech := player_tech_tier if view_team == 0 else int(_ai_state(view_team)["tech_tier"])
-		hud_label.text = "Corp: %s | Tech: T%d | Pwr: %+d (%d%%) | Oil: %d (+%d/s) | Iron: %d (+%d/s) | Geo: %d (+%d/s) | Food: %d | Units: %d/%d" % [
-			Faction.name_of(GameManager.faction_for_team(view_team)),
-			view_tech,
-			int(round(float(pwr["balance"]))), pwr_pct,
-			int(w.get(Economy.Res.OIL, 0)), int(r.get(Economy.Res.OIL, 0)),
-			int(w.get(Economy.Res.IRON, 0)), int(r.get(Economy.Res.IRON, 0)),
-			int(w.get(Economy.Res.GEOTHERMAL, 0)), int(r.get(Economy.Res.GEOTHERMAL, 0)),
-			int(w.get(Economy.Res.FOOD, 0)),
-			p_units, p_cap
-		]
-	if is_instance_valid(ai_status_label):
-		var ai_units := _get_team_units(1).size()
-		var mode_str := "Single Player vs %s AI (%s)" % [
-			AI.difficulty_name(GameManager.ai_difficulty),
-			Faction.name_of(GameManager.ai_faction),
-		] if GameManager.match_mode == GameManager.Mode.SINGLE_PLAYER else (
-			"Co-op vs %s AI (%s)" % [
-				AI.difficulty_name(GameManager.difficulty_for_team(1)),
-				Faction.name_of(GameManager.faction_for_team(1)),
-			] if GameManager.ai_enabled else "Multiplayer P2P"
-		)
-		ai_status_label.text = "%s | AI Posture: %s | AI Units: %d | AI Tech: T%d" % [
-			mode_str, ai_tactical_state.to_upper(), ai_units, ai_tech_tier
-		]
+	HudBuilderRef.update_hud(self)
 
 func _alliance_side_key(team: int) -> String:
 	return MatchEndServiceRef.alliance_side_key(team)
