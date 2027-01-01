@@ -103,7 +103,7 @@ Each deferred item below gets an independently committable step keeping `make ch
 
 - [x] **F1. De-exempt unit_visual/ai:** detailed-unit painter extracted to `UnitVisualDetail` and doctrine tables to `AiDoctrine`; both files back under lint limits with exemptions removed.
 - [x] **F2. game.gd subsystem extractions:** VFX/particle layer, save-record helpers, and pure AI-turn computations extracted; HUD builder extraction.
-- [ ] **F3. map_editor UI builder extraction** to drop its exemption.
+- [x] **F3. map_editor UI builder extraction** to drop its exemption.
 - [ ] **F4. network_manager RTC/manual-signal extraction** to shrink the autoload.
 
 - [x] **D11. Dedicated server:** `--dedicated --port N` headless host that lobbies, auto-starts, and relays without holding a player seat.
