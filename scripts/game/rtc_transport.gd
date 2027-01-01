@@ -6,6 +6,7 @@ const WEBRTC_TIMEOUT_MS: float = 15000.0
 
 const IceConfigRef := preload("res://scripts/core/ice_config.gd")
 const ManualSignalRef := preload("res://scripts/core/manual_signal.gd")
+const LobbyLifecycleRef := preload("res://scripts/core/lobby_lifecycle.gd")
 
 ## WebRTC transport operations extracted from NetworkManager: peer
 ## creation, SDP/ICE routing (relay or manual queue), polling,
@@ -174,3 +175,104 @@ static func close_rtc(nm) -> void:
 # =====================================================================
 # Delivery helpers
 # =====================================================================
+
+## Manual copy/paste signaling moved from NetworkManager (F39).
+
+static func manual_queue(nm, to_id: int, kind: String, payload: Dictionary) -> void:
+	nm._manual_outbox.append(ManualSignalRef.encode(
+		nm._manual_guest_id if nm._manual_pure_guest else nm._my_id(), to_id, kind, payload))
+	nm.manual_signal_available.emit()
+
+## Drain queued manual-signaling lines for the user to copy out.
+static func manual_signal_take(nm) -> String:
+	if nm._manual_outbox.is_empty():
+		return ""
+	var out := "\n".join(nm._manual_outbox)
+	nm._manual_outbox.clear()
+	return out
+
+## Apply pasted manual-signaling text. Fail-closed per line: version,
+## addressing (to == me, from != me), kind whitelist and the existing
+## _handle_rtc_signal payload caps all must pass. Returns true when at
+## least one line was applied to a live RTC connection.
+static func manual_signal_apply(nm, text: String) -> bool:
+	if text.strip_edges().is_empty() or text.length() > 262144:
+		return false
+	var applied := false
+	for raw_line in text.split("\n"):
+		var line := raw_line.strip_edges()
+		if line.is_empty():
+			continue
+		var d: Dictionary = ManualSignalRef.decode(line)
+		if d.is_empty():
+			continue
+		var kind_early := str(d.get("kind", ""))
+		var expected_to: int = nm._manual_guest_id if nm._manual_pure_guest else nm._my_id()
+		if kind_early == "snapshot" and not nm._manual_pure_guest:
+			expected_to = int(d.get("to", -1))
+		if int(d.get("to", -1)) != expected_to:
+			continue
+		var from_id := int(d.get("from", 0))
+		var self_id: int = nm._manual_guest_id if nm._manual_pure_guest else expected_to
+		if from_id <= 0 or from_id == self_id:
+			continue
+		var kind := str(d.get("kind", ""))
+		if kind not in ["desc", "ice", "snapshot"]:
+			continue
+		var payload = d.get("payload", {})
+		if not (payload is Dictionary):
+			continue
+		if kind == "snapshot":
+			# Pure-manual bootstrap: adopt the host nm.lobby snapshot and
+			# bring up our RTC client half (offer lines follow in-band).
+			if nm._manual_pure_guest or nm._rtc != null:
+				continue
+			var snap = payload.get("lobby", {})
+			if not (snap is Dictionary) or not LobbyLifecycleRef.apply_snapshot_to(nm.lobby, snap):
+				continue
+			nm._manual_pure_guest = true
+			nm._manual_guest_id = int(d.get("to", 2))
+			nm._rtc = WebRTCMultiplayerPeer.new()
+			if nm._rtc.create_client(int(d.get("to", 2))) != OK:
+				nm._manual_pure_guest = false
+				nm._rtc = null
+				continue
+			rtc_add_conn(nm, 1)
+			nm._rtc_deadline_ms = nm._now() + WEBRTC_TIMEOUT_MS
+			applied = true
+			continue
+		if nm._rtc == null or not nm._rtc_conns.has(from_id):
+			continue
+		handle_rtc_signal(nm, from_id, kind, payload)
+		applied = true
+	return applied
+
+## Start a pure manual WebRTC host (no ENet listener): pre-seats the
+## single Guest, starts the nm.lobby, queues the snapshot line, then the
+## RTC offer. The other player pastes the queued lines into their
+## manual panel; their reply lines come back the same way.
+static func start_manual_host(nm, pname: String = "Host") -> Error:
+	nm.leave()
+	nm.my_name = pname
+	nm.lobby.add_player(1, pname, "manual")
+	nm.lobby.add_player(2, "Guest", "manual")
+	nm.lobby.update_settings(1, {"transport": "webrtc_manual", "num_teams": 2})
+	nm.lobby.set_ready(1, true)
+	nm.lobby.set_ready(2, true)
+	var seed_value: int = int(Crypto.new().generate_random_bytes(4).decode_u32(0))
+	var started: Dictionary = nm.lobby.start(1, seed_value)
+	if not bool(started.get("ok", false)):
+		return ERR_INVALID_DATA
+	nm._manual_pure_host = true
+	manual_queue(nm, 2, "snapshot", {"lobby": LobbyLifecycleRef.snapshot_of(nm.lobby)})
+	nm._rtc = WebRTCMultiplayerPeer.new()
+	var err: Error = nm._rtc.create_server()
+	if err != OK:
+		nm._manual_pure_host = false
+		nm._rtc = null
+		return err
+	nm._rtc_deadline_ms = nm._now() + WEBRTC_TIMEOUT_MS
+	rtc_add_conn(nm, 2)
+	nm.state = nm.State.HOSTING
+	print("[BroWarz] Manual WebRTC host up: copy the signal lines from the nm.lobby panel to your guest.")
+	return OK

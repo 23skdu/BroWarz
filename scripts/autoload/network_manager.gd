@@ -757,103 +757,16 @@ func _is_manual_rtc() -> bool:
 	return str(lobby.setting("transport", "enet")) == "webrtc_manual"
 
 func _manual_queue(to_id: int, kind: String, payload: Dictionary) -> void:
-	_manual_outbox.append(ManualSignalRef.encode(
-		_manual_guest_id if _manual_pure_guest else _my_id(), to_id, kind, payload))
-	manual_signal_available.emit()
+	RtcTransportRef.manual_queue(self, to_id, kind, payload)
 
-## Drain queued manual-signaling lines for the user to copy out.
 func manual_signal_take() -> String:
-	if _manual_outbox.is_empty():
-		return ""
-	var out := "\n".join(_manual_outbox)
-	_manual_outbox.clear()
-	return out
+	return RtcTransportRef.manual_signal_take(self)
 
-## Apply pasted manual-signaling text. Fail-closed per line: version,
-## addressing (to == me, from != me), kind whitelist and the existing
-## _handle_rtc_signal payload caps all must pass. Returns true when at
-## least one line was applied to a live RTC connection.
 func manual_signal_apply(text: String) -> bool:
-	if text.strip_edges().is_empty() or text.length() > 262144:
-		return false
-	var applied := false
-	for raw_line in text.split("\n"):
-		var line := raw_line.strip_edges()
-		if line.is_empty():
-			continue
-		var d: Dictionary = ManualSignalRef.decode(line)
-		if d.is_empty():
-			continue
-		var kind_early := str(d.get("kind", ""))
-		var expected_to: int = _manual_guest_id if _manual_pure_guest else _my_id()
-		if kind_early == "snapshot" and not _manual_pure_guest:
-			expected_to = int(d.get("to", -1))
-		if int(d.get("to", -1)) != expected_to:
-			continue
-		var from_id := int(d.get("from", 0))
-		var self_id: int = _manual_guest_id if _manual_pure_guest else expected_to
-		if from_id <= 0 or from_id == self_id:
-			continue
-		var kind := str(d.get("kind", ""))
-		if kind not in ["desc", "ice", "snapshot"]:
-			continue
-		var payload = d.get("payload", {})
-		if not (payload is Dictionary):
-			continue
-		if kind == "snapshot":
-			# Pure-manual bootstrap: adopt the host lobby snapshot and
-			# bring up our RTC client half (offer lines follow in-band).
-			if _manual_pure_guest or _rtc != null:
-				continue
-			var snap = payload.get("lobby", {})
-			if not (snap is Dictionary) or not LobbyLifecycleRef.apply_snapshot_to(lobby, snap):
-				continue
-			_manual_pure_guest = true
-			_manual_guest_id = int(d.get("to", 2))
-			_rtc = WebRTCMultiplayerPeer.new()
-			if _rtc.create_client(int(d.get("to", 2))) != OK:
-				_manual_pure_guest = false
-				_rtc = null
-				continue
-			RtcTransportRef.rtc_add_conn(self, 1)
-			_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
-			applied = true
-			continue
-		if _rtc == null or not _rtc_conns.has(from_id):
-			continue
-		RtcTransportRef.handle_rtc_signal(self, from_id, kind, payload)
-		applied = true
-	return applied
+	return RtcTransportRef.manual_signal_apply(self, text)
 
-## Start a pure manual WebRTC host (no ENet listener): pre-seats the
-## single Guest, starts the lobby, queues the snapshot line, then the
-## RTC offer. The other player pastes the queued lines into their
-## manual panel; their reply lines come back the same way.
 func start_manual_host(pname: String = "Host") -> Error:
-	leave()
-	my_name = pname
-	lobby.add_player(1, pname, "manual")
-	lobby.add_player(2, "Guest", "manual")
-	lobby.update_settings(1, {"transport": "webrtc_manual", "num_teams": 2})
-	lobby.set_ready(1, true)
-	lobby.set_ready(2, true)
-	var seed_value: int = int(Crypto.new().generate_random_bytes(4).decode_u32(0))
-	var started: Dictionary = lobby.start(1, seed_value)
-	if not bool(started.get("ok", false)):
-		return ERR_INVALID_DATA
-	_manual_pure_host = true
-	_manual_queue(2, "snapshot", {"lobby": LobbyLifecycleRef.snapshot_of(lobby)})
-	_rtc = WebRTCMultiplayerPeer.new()
-	var err: Error = _rtc.create_server()
-	if err != OK:
-		_manual_pure_host = false
-		_rtc = null
-		return err
-	_rtc_deadline_ms = _now() + WEBRTC_TIMEOUT_MS
-	RtcTransportRef.rtc_add_conn(self, 2)
-	state = State.HOSTING
-	print("[BroWarz] Manual WebRTC host up: copy the signal lines from the lobby panel to your guest.")
-	return OK
+	return RtcTransportRef.start_manual_host(self, pname)
 
 ## Pure-mode match finish on the host: stage, then send begin-match
 ## over the promoted RTC peer shortly after promotion (the guest
