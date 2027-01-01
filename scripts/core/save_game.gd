@@ -18,6 +18,8 @@ func to_dict() -> Dictionary:
 ## can no longer leave a truncated, unloadable save/replay/map behind
 ## (the old writers truncated the destination in place).
 static func atomic_write(path: String, content: String) -> Error:
+	# Fresh profiles may not have the saves directory yet (CI caught this).
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var tmp := path + ".tmp"
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
