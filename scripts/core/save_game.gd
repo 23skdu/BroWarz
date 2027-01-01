@@ -13,6 +13,31 @@ func to_dict() -> Dictionary:
 		"settings": settings.duplicate(true),
 	}
 
+## Write `content` to `path` atomically: serialize to a sibling temp
+## file first, then rename over the target. A crash/power loss mid-save
+## can no longer leave a truncated, unloadable save/replay/map behind
+## (the old writers truncated the destination in place).
+static func atomic_write(path: String, content: String) -> Error:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(content)
+	f.close()
+	var err := DirAccess.rename_absolute(
+		ProjectSettings.globalize_path(tmp),
+		ProjectSettings.globalize_path(path),
+	)
+	if err != OK:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp))
+		var g := FileAccess.open(path, FileAccess.WRITE)
+		if g == null:
+			return err
+		g.store_string(content)
+		g.close()
+		return OK
+	return OK
+
 static func from_dict(d: Dictionary) -> SaveGame:
 	var s = SaveGame.new()
 	s.version = int(d.get("version", 1))

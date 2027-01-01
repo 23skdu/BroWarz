@@ -1088,6 +1088,63 @@ func test_tick_tagged_hash_compare_and_deterministic_eel_roll():
 			hits += 1
 	assert_between(hits, 1, 60)
 
+func test_save_restores_orders_hold_patrol_queue_fog_and_net_ids():
+	var game := _new_game()
+	var hq: Node2D = game._find_team_hq(0)
+	var patroller: Node2D = game._spawn_unit_by_id("riflebot", hq.global_position + Vector2(80, 0), 0)
+	var holder: Node2D = game._spawn_unit_by_id("riflebot", hq.global_position + Vector2(100, 0), 0)
+	var queued: Node2D = game._spawn_unit_by_id("riflebot", hq.global_position + Vector2(120, 0), 0)
+	var dest_a: Vector2 = hq.global_position + Vector2(200, 0)
+	var dest_b: Vector2 = hq.global_position + Vector2(200, 160)
+	assert_true(game.apply_command({
+		"type": "patrol", "team": 0, "unit_ids": [patroller.net_id],
+		"target_x": dest_a.x, "target_y": dest_a.y,
+	}))
+	assert_true(game.apply_command({
+		"type": "patrol", "team": 0, "unit_ids": [patroller.net_id],
+		"target_x": dest_b.x, "target_y": dest_b.y, "queue": true,
+	}))
+	assert_true(game.apply_command({"type": "hold", "team": 0, "unit_ids": [holder.net_id]}))
+	assert_true(game.apply_command({
+		"type": "move", "team": 0, "unit_ids": [queued.net_id],
+		"target_x": dest_a.x, "target_y": dest_a.y, "attack_move": false,
+	}))
+	assert_true(game.apply_command({
+		"type": "move", "team": 0, "unit_ids": [queued.net_id],
+		"target_x": dest_b.x, "target_y": dest_b.y, "attack_move": true, "queue": true,
+	}))
+	var patroller_id: int = int(patroller.net_id)
+	var holder_id: int = int(holder.net_id)
+	var queued_id: int = int(queued.net_id)
+	# Mark some fog explored, then wipe local memory before loading back.
+	game.fog.mark_visible(20, 20, 3)
+	assert_true(game.fog.is_explored(20, 20))
+	var path := "user://saves/test_orders_save.bws"
+	assert_eq(game.quicksave_match(path), OK)
+	# Saving twice exercises atomic replace over an existing file.
+	assert_eq(game.quicksave_match(path), OK)
+	game.fog.explored.fill(0)
+	patroller.stop_command()
+	holder.stop_command()
+	assert_true(game.quickload_match(path))
+	assert_true(game.fog.is_explored(20, 20), "explored fog must survive the roundtrip")
+	var by_id := {}
+	for u in game._get_team_units(0):
+		by_id[int(u.net_id)] = u
+	assert_true(by_id.has(patroller_id))
+	var restored_patrol: Node2D = by_id[patroller_id]
+	assert_true(bool(restored_patrol.patrol_active))
+	assert_eq(restored_patrol.patrol_points.size(), 3, "multi-point patrol must restore all points")
+	assert_true(bool(by_id[holder_id].hold_position), "hold stance must restore")
+	var restored_queued: Node2D = by_id[queued_id]
+	assert_eq(restored_queued.order_queue.size(), 1, "shift-queued order must restore")
+	# New spawns after load must not reuse any restored net_id.
+	var saved_ids := [patroller_id, holder_id, queued_id]
+	var fresh: Node2D = game._spawn_unit_by_id("riflebot", hq.global_position + Vector2(140, 0), 0)
+	assert_false(int(fresh.net_id) in saved_ids)
+	assert_gt(int(fresh.net_id), maxi(patroller_id, maxi(holder_id, queued_id)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

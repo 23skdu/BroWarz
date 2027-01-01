@@ -1984,11 +1984,9 @@ func _record_replay_command(cmd: Dictionary, ctype: String, team: int) -> void:
 func save_replay() -> Error:
 	DirAccess.make_dir_recursive_absolute("user://replays")
 	var path := "user://replays/match.json"
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(replay_log.to_dict()))
-	f.close()
+	var werr := SaveGame.atomic_write(path, JSON.stringify(replay_log.to_dict()))
+	if werr != OK:
+		return werr
 	if is_instance_valid(status_label):
 		status_label.text = "Replay saved (%d commands)" % replay_log.command_count()
 	return OK
@@ -3058,11 +3056,43 @@ func quicksave_match(path: String = "user://saves/quicksave.bws") -> Error:
 		gs.resources[str(pid)] = ResourceManager.get_wallet(pid).duplicate()
 	for u in units_container.get_children():
 		if is_instance_valid(u) and not u.is_exploding and u.stats:
-			gs.units.append({
+			var rec := {
 				"id": u.stats.id, "team": u.team, "x": u.global_position.x,
 				"y": u.global_position.y, "hp": u.hp, "faction": u.faction,
 				"net_id": u.net_id,
-			})
+			}
+			# Optional order/stance fidelity (absent in legacy saves):
+			# current destination, patrol loop, guard anchor, hold stance,
+			# shift-queued orders, EMP and cloak timers.
+			if u.has_target:
+				var goal: Vector2 = u.hex_path[u.hex_path.size() - 1] if u.hex_path.size() > 0 else u.target_pos
+				rec["has_move"] = true
+				rec["move_x"] = goal.x
+				rec["move_y"] = goal.y
+				rec["attack_move"] = bool(u.attack_move)
+			if bool(u.hold_position):
+				rec["hold"] = true
+			if bool(u.patrol_active) and u.patrol_points.size() >= 2:
+				var pts: Array = []
+				for p in u.patrol_points:
+					pts.append([p.x, p.y])
+				rec["patrol"] = pts
+				rec["patrol_index"] = int(u.patrol_index)
+			if bool(u.guard_active):
+				rec["guard_active"] = true
+				rec["guard_x"] = u.guard_anchor.x
+				rec["guard_y"] = u.guard_anchor.y
+			if not u.order_queue.is_empty():
+				var queued: Array = []
+				for q in u.order_queue:
+					var qp: Vector2 = q.get("pos", u.global_position)
+					queued.append([qp.x, qp.y, bool(q.get("attack_move", true))])
+				rec["queue"] = queued
+			if float(u.emp_timer) > 0.0:
+				rec["emp"] = float(u.emp_timer)
+			if u.stats.stealth:
+				rec["cloak"] = float(u.cloak_timer)
+			gs.units.append(rec)
 	for b in get_tree().get_nodes_in_group("buildings"):
 		if is_instance_valid(b) and not b.is_exploding and b.stats:
 			gs.buildings.append({
@@ -3123,15 +3153,85 @@ func quicksave_match(path: String = "user://saves/quicksave.bws") -> Error:
 		"map": MapSerializer.to_dict(map_data) if map_data != null else {},
 		"deposits": deposits,
 		"sonar_buoys": saved_buoys,
+		"fog_local": _fog_explored_indices(fog),
+		"team_fogs": _team_fog_indices(),
 	}
-	var f := FileAccess.open(path, FileAccess.WRITE)
-	if f == null:
-		return FileAccess.get_open_error()
-	f.store_string(JSON.stringify(sg.to_dict()))
-	f.close()
+	var werr := SaveGame.atomic_write(path, JSON.stringify(sg.to_dict()))
+	if werr != OK:
+		return werr
 	if is_instance_valid(status_label):
 		status_label.text = "Match saved (%d units, %d buildings)" % [gs.units.size(), gs.buildings.size()]
 	return OK
+
+## Explored-tile indices for a fog grid (JSON-friendly; only explored
+## tiles are stored, so typical saves stay small). Legacy saves without
+## these fields simply start unexplored, as before.
+func _fog_explored_indices(fog_grid) -> Array:
+	var out: Array = []
+	if fog_grid == null:
+		return out
+	for i in range(fog_grid.explored.size()):
+		if int(fog_grid.explored[i]) == 1:
+			out.append(i)
+	return out
+
+func _team_fog_indices() -> Dictionary:
+	var out: Dictionary = {}
+	for team_key in team_fogs.keys():
+		out[str(int(team_key))] = _fog_explored_indices(team_fogs[team_key])
+	return out
+
+func _restore_fog_explored(fog_grid, raw: Variant) -> void:
+	if fog_grid == null or not (raw is Array):
+		return
+	for v in raw as Array:
+		var idx := int(v)
+		if idx >= 0 and idx < fog_grid.explored.size():
+			fog_grid.explored[idx] = 1
+
+## Restore a loaded unit's orders/stance from its optional save fields.
+## Malformed optional data is ignored field-by-field, never fatal.
+func _restore_unit_orders(u: Node2D, rec: Dictionary) -> void:
+	if u == null or not is_instance_valid(u):
+		return
+	u.emp_timer = clampf(float(rec.get("emp", 0.0)), 0.0, 60.0)
+	if u.stats != null and bool(u.stats.stealth) and rec.has("cloak"):
+		u.cloak_timer = clampf(float(rec.get("cloak", u.cloak_timer)), 0.0, u.effective_cloak_duration())
+	var patrol_raw = rec.get("patrol", [])
+	var restored_patrol := false
+	if patrol_raw is Array and (patrol_raw as Array).size() >= 2:
+		var pts: Array[Vector2] = []
+		var valid := true
+		for p in patrol_raw as Array:
+			if p is Array and (p as Array).size() >= 2:
+				pts.append(Vector2(float((p as Array)[0]), float((p as Array)[1])))
+			else:
+				valid = false
+				break
+		if valid and pts.size() >= 2:
+			u.patrol_points = pts
+			u.patrol_active = true
+			u.patrol_index = clampi(int(rec.get("patrol_index", 1)), 0, pts.size() - 1)
+			u.move_to(pts[u.patrol_index], true, false)
+			restored_patrol = true
+	if not restored_patrol:
+		if bool(rec.get("guard_active", false)) and rec.has("guard_x") and rec.has("guard_y"):
+			u.guard_at(Vector2(float(rec.get("guard_x", 0.0)), float(rec.get("guard_y", 0.0))))
+		elif bool(rec.get("has_move", false)):
+			u.move_to(
+				Vector2(float(rec.get("move_x", u.global_position.x)), float(rec.get("move_y", u.global_position.y))),
+				bool(rec.get("attack_move", false)),
+			)
+	if bool(rec.get("hold", false)):
+		u.hold_position = true
+	var queue_raw = rec.get("queue", [])
+	if queue_raw is Array:
+		for q in queue_raw as Array:
+			if q is Array and (q as Array).size() >= 2:
+				u.order_queue.append({
+					"pos": Vector2(float((q as Array)[0]), float((q as Array)[1])),
+					"attack_move": bool((q as Array)[2]) if (q as Array).size() >= 3 else true,
+				})
 
 func _normalized_wallet(raw: Variant) -> Dictionary:
 	var out := Economy.empty_wallet()
@@ -3320,6 +3420,7 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 			list.append(str(node_id))
 		team_unlocked_tech[int(key)] = list
 
+	var max_restored_net_id := 0
 	for rec in gs.units:
 		var uid := str(rec.get("id", ""))
 		if not GameManager.registry.has_unit(uid):
@@ -3329,6 +3430,10 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 		u.faction = clampi(int(rec.get("faction", u.faction)), 0, max_u_fac)
 		u.hp = clampi(int(rec.get("hp", u.hp)), 1, u.effective_max_hp())
 		u.net_id = int(rec.get("net_id", 0))
+		max_restored_net_id = maxi(max_restored_net_id, int(u.net_id))
+		_restore_unit_orders(u, rec)
+	# Future spawns must never reuse a restored (possibly sparse) net_id.
+	GameManager.advance_net_id_counter(max_restored_net_id)
 	for rec in gs.buildings:
 		var bid := str(rec.get("id", ""))
 		if not GameManager.registry.has_building(bid):
@@ -3374,6 +3479,12 @@ func quickload_match(path: String = "user://saves/quicksave.bws") -> bool:
 			if ready_at > elapsed_time:
 				sonar_cooldowns[int(buoy["owner_id"])] = ready_at
 	_init_team_fogs()
+	_restore_fog_explored(fog, sg.settings.get("fog_local", []))
+	var saved_team_fogs: Dictionary = sg.settings.get("team_fogs", {})
+	for team_key in saved_team_fogs.keys():
+		var tg = team_fogs.get(int(team_key), null)
+		if tg != null:
+			_restore_fog_explored(tg, saved_team_fogs[team_key])
 	_rebuild_spatial_grid()
 	queue_redraw()
 	var hq := _find_team_hq(GameManager.local_team)

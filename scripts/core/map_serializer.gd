@@ -201,24 +201,21 @@ static func save_with_result(map: MapData, path: String = "", update_default: bo
 	var target := path
 	if target.is_empty():
 		target = "%s/%s.bwm" % [MAPS_DIR, sanitize_filename(map.name)]
-	var f := FileAccess.open(target, FileAccess.WRITE)
-	if f == null:
-		return {"ok": false, "reason": "Cannot write %s: %s" % [target, error_string(FileAccess.get_open_error())]}
 	var content := JSON.stringify(to_dict(map))
-	f.store_string(content)
-	f.close()
+	# Atomic temp+rename: a crash mid-write must not truncate the only copy.
+	var werr := SaveGame.atomic_write(target, content)
+	if werr != OK:
+		return {"ok": false, "reason": "Cannot write %s: %s" % [target, error_string(werr)]}
 	# A failed default write must not silently break the main-menu Custom Map.
 	if update_default:
-		var def := FileAccess.open("user://custom_map.bwm", FileAccess.WRITE)
-		if def == null:
+		var derr := SaveGame.atomic_write("user://custom_map.bwm", content)
+		if derr != OK:
 			return {
 				"ok": false,
 				"reason": "Saved %s but could not update the quick-load default: %s" % [
-					target, error_string(FileAccess.get_open_error()),
+					target, error_string(derr),
 				],
 			}
-		def.store_string(content)
-		def.close()
 	return {"ok": true, "path": target, "reason": "Saved %s" % target}
 
 ## Load with structured errors: missing file, unreadable file, invalid JSON,

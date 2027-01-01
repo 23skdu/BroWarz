@@ -124,6 +124,12 @@ func next_net_id() -> int:
 	_net_id_counter += 1
 	return _net_id_counter
 
+## Raise the counter past every restored net_id so units spawned after a
+## quickload can never collide with loaded ids (saved ids may be sparse
+## after deaths, which a plain spawn-count reset missed).
+func advance_net_id_counter(minimum: int) -> void:
+	_net_id_counter = maxi(_net_id_counter, minimum)
+
 func _ready() -> void:
 	registry.populate_defaults()
 
