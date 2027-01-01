@@ -108,6 +108,7 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **F14. MatchLoader extraction:** quicksave/quickload orchestration, transient reset, saved-map install and deposit spawning move out of game.gd (3887→3518 lines).
 - [x] **F13. SpawnService extraction:** economy init, starting bases, HQ resolution and entity spawns move out of game.gd (4162→3887 lines).
 - [x] **F17. MatchStart extraction:** match-start sequencing moves out of NetworkManager (1131→1072 lines).
+- [x] **F18. LobbyRpc extraction:** peer lifecycle/watchdogs/reconnect move out of NetworkManager (1414→925 lines across F4/F11/F16–F18); NetworkManager loses its last exemption — only game.gd remains exempt.
 - [x] **F12. VisionService extraction:** per-team fogs, building vision, radar support and visibility queries move out of game.gd (4319→4162 lines).
 - [x] **F10. De-exempt game_manager + unit:** fortification registry extracted to `FortRegistry` (GameManager 21→17 publics) and `trigger_eels` inlined (unit 21→20 publics); both lose exemptions.
 - [x] **F3. map_editor UI builder extraction** to drop its exemption.

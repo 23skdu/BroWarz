@@ -1,5 +1,3 @@
-# gdlint: disable = max-file-lines
-# Legacy god-object exemption (see gdlintrc).
 # scripts/autoload/network_manager.gd
 extends Node
 
@@ -10,6 +8,7 @@ const LobbyStagingRef := preload("res://scripts/core/lobby_staging.gd")
 const LobbyLifecycleRef := preload("res://scripts/core/lobby_lifecycle.gd")
 const RtcTransportRef := preload("res://scripts/game/rtc_transport.gd")
 const MatchStartRef := preload("res://scripts/game/match_start.gd")
+const LobbyRpcRef := preload("res://scripts/game/lobby_rpc.gd")
 
 # Secure P2P session manager: lobby handshake, host-authoritative command
 # validation, rate limiting, replay protection, disconnect grace, host
@@ -416,174 +415,28 @@ func _schedule_sync() -> void:
 # SceneMultiplayer signal handlers
 # =====================================================================
 
+# =====================================================================
+# SceneMultiplayer signal handlers (delegates to LobbyRpc)
+# =====================================================================
+
 func _on_peer_connected(id: int) -> void:
-	if state == State.HOSTING:
-		_pending_hello[id] = _now() + HELLO_TIMEOUT_MS
-		peer_status.emit(id, "connecting")
+	LobbyRpcRef.on_peer_connected(self, id)
 
 func _on_peer_disconnected(id: int) -> void:
-	if state != State.HOSTING:
-		return
-	_pending_hello.erase(id)
-	_match_ready.erase(id)
-	_rtc_remote_ready.erase(id)
-	if lobby.has_player(id):
-		if lobby.phase == LobbyState.Phase.LOBBY:
-			lobby.remove_player(id)
-		else:
-			LobbyLifecycleRef.mark_disconnected(lobby, id, _now())
-			peer_status.emit(id, "dropped — grace period running")
-		_schedule_sync()
+	LobbyRpcRef.on_peer_disconnected(self, id)
 
 func _on_connected_to_server() -> void:
-	state = State.HELLO_WAIT
-	_handshake_deadline_ms = _now() + HELLO_TIMEOUT_MS
-	_cli_hello.rpc_id(
-		1, NetSecurity.PROTOCOL_VERSION, passcode, my_name,
-		_local_ip(), resume_token, resume_seat,
-	)
+	LobbyRpcRef.on_connected_to_server(self)
 
 func _on_connection_failed() -> void:
-	var was_reconnect := _reconnect_deadline_ms > 0.0
-	leave()
-	if was_reconnect:
-		server_left.emit("reconnect failed")
-	else:
-		connection_failed.emit("connection failed")
+	LobbyRpcRef.on_connection_failed(self)
 
 func _on_server_disconnected() -> void:
-	if state == State.HOSTING:
-		return
-	var was_match := state == State.MATCH or lobby.phase == LobbyState.Phase.STARTING
-	var was_reconnect := _reconnect_deadline_ms > 0.0
-	# Mid-match host loss: migrate to the elected successor over ENet. The
-	# WebRTC transport cannot re-signal after promotion (documented limit).
-	if was_match and not was_reconnect and not _rtc_promoted and not _reconnect_tried:
-		_begin_host_migration()
-		return
-	leave()
-	if was_reconnect or was_match:
-		server_left.emit("connection to host lost")
-	else:
-		server_left.emit("server closed")
-
-# =====================================================================
-# Reconnect grace & host migration (client side)
-# =====================================================================
-
-func _begin_host_migration() -> void:
-	_reconnect_tried = true
-	var successor := lobby.next_host_id
-	var my_seat := resume_seat
-	if successor == my_seat or successor == _my_id():
-		_become_host_after_migration()
-		return
-	var rec = lobby.players.get(successor, null)
-	var addr := str(rec["addr"]) if rec != null else ""
-	if addr.is_empty() or not NetSecurity.is_valid_address(addr):
-		leave()
-		server_left.emit("host lost — successor unreachable")
-		return
-	host_address = addr
-	_reconnect_at_ms = _now() + RECONNECT_DELAY_MS + randf() * 1500.0
-	_reconnect_deadline_ms = _now() + RECONNECT_TIMEOUT_MS
-	state = State.CONNECTING
-	peer_status.emit(successor, "host lost — migrating to %s" % NetSecurity.mask_address(addr))
-
-## The elected successor re-hosts on the same port with the same lobby.
-func _become_host_after_migration() -> void:
-	var old_seat := resume_seat
-	var old_token := resume_token
-	var old_passcode := passcode
-	var old_name := my_name
-	var peer := ENetMultiplayerPeer.new()
-	var err := peer.create_server(host_port, NetSecurity.MAX_PLAYERS)
-	if err != OK:
-		leave()
-		server_left.emit("host migration failed (port busy)")
-		return
-	multiplayer.multiplayer_peer = peer
-	passcode = old_passcode
-	my_name = old_name
-	state = State.HOSTING
-	var migrated := LobbyLifecycleRef.migrate_to(lobby, old_seat, old_token, _now())
-	if not migrated["ok"]:
-		lobby.reset()
-		lobby.add_player(1, my_name, _local_ip())
-	resume_seat = 1
-	if lobby.has_player(1):
-		resume_token = str(lobby.players[1]["token"])
-	_handshake_deadline_ms = -1.0
-	_reconnect_at_ms = -1.0
-	_reconnect_deadline_ms = -1.0
-	peer_status.emit(1, "you are now the host")
-	_schedule_sync()
-
-# =====================================================================
-# Per-frame watchdogs
-# =====================================================================
+	LobbyRpcRef.on_server_disconnected(self)
 
 func _process(_delta: float) -> void:
-	var now := _now()
-	if state == State.HOSTING:
-		_host_watchdog(now)
-	elif state == State.CONNECTING and _reconnect_at_ms > 0.0 and now >= _reconnect_at_ms:
-		_reconnect_at_ms = -1.0
-		_attempt_reconnect()
-	if _handshake_deadline_ms > 0.0 and now > _handshake_deadline_ms:
-		_handshake_deadline_ms = -1.0
-		var was_reconnect := _reconnect_tried
-		leave()
-		if was_reconnect:
-			server_left.emit("reconnect handshake timeout")
-		else:
-			connection_failed.emit("handshake timeout")
-	if _pure_begin_at_ms > 0.0 and now >= _pure_begin_at_ms:
-		_pure_begin_at_ms = -1.0
-		_srv_begin_match.rpc()
-	if _rtc != null:
-		RtcTransportRef.rtc_poll(self, now)
+	LobbyRpcRef.process_frame(self, _delta)
 
-func _host_watchdog(now: float) -> void:
-	if _dedicated_expected > 0 and int(lobby.phase) == int(LobbyState.Phase.LOBBY):
-		var connected: Array = lobby.connected_ids()
-		if connected.size() >= _dedicated_expected:
-			var all_ready := true
-			for pid in connected:
-				if not lobby.ready_of(int(pid)):
-					all_ready = false
-					break
-			if all_ready:
-				request_start()
-	for pid in _pending_hello.keys():
-		if now > float(_pending_hello[pid]):
-			_pending_hello.erase(pid)
-			_kick_peer(int(pid), "hello timeout")
-	if lobby.phase == LobbyState.Phase.IN_MATCH:
-		if now - _last_sweep_ms >= SWEEP_INTERVAL_MS:
-			_last_sweep_ms = now
-			var expired_recs := LobbyLifecycleRef.sweep_detailed(lobby, now)
-			LobbyLifecycleRef.handle_expired_peers(self, lobby, expired_recs)
-			if not expired_recs.is_empty() or lobby.changed.get_connections().size() > 0:
-				_schedule_sync()
-
-## Process expired peers after disconnect grace ends; hands empty human teams
-## over to the skirmish AI so the match continues cleanly without stalling.
-
-func _attempt_reconnect() -> void:
-	if _now() > _reconnect_deadline_ms:
-		leave()
-		server_left.emit("reconnect timed out")
-		return
-	if join_game(host_address, host_port, my_name, passcode, resume_token, resume_seat) != OK:
-		leave()
-		server_left.emit("reconnect failed")
-
-# =====================================================================
-# Incoming RPCs — client → server
-# =====================================================================
-
-@rpc("any_peer", "call_remote", "reliable")
 func _cli_hello(
 	protocol_version: int, p_passcode: String, pname: String,
 	addr: String, token: String, seat: int,
