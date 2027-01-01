@@ -1521,6 +1521,35 @@ func test_campaign_survive_and_eliminate_objectives():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
 	assert_false(GameManager.campaign_mode)
 
+func test_dedicated_server_args_and_seatless_staging():
+	# Pure CLI parsing (both forms, clamps, defaults).
+	assert_false(bool(NetworkManager.parse_dedicated_args([]).get("enabled", true)))
+	var parsed: Dictionary = NetworkManager.parse_dedicated_args(["--dedicated", "--port=7778", "--players", "3"])
+	assert_true(bool(parsed["enabled"]))
+	assert_eq(int(parsed["port"]), 7778)
+	assert_eq(int(parsed["players"]), 3)
+	var clamped: Dictionary = NetworkManager.parse_dedicated_args(["--port", "99999", "--players=99"])
+	assert_eq(int(clamped["port"]), 65535)
+	assert_eq(int(clamped["players"]), 8)
+	# Seatless staging: dedicated authority stages local_team -1 but is
+	# NOT a spectator, so relayed commands would still apply.
+	GameManager.is_dedicated_server = true
+	GameManager.stage_net_match(2, 1337, true, "enet", [0, 1], 0, {})
+	assert_eq(GameManager.local_team, -1)
+	assert_false(GameManager.is_spectator)
+	assert_true(NetworkManager.is_dedicated_server())
+	# Team derivation excludes the server's own lobby seat.
+	NetworkManager.leave()
+	assert_false(GameManager.is_dedicated_server, "leave() must clear dedicated mode")
+	GameManager.is_dedicated_server = true
+	NetworkManager.lobby.add_player(1, "DEDICATED", "1.2.3.4")
+	NetworkManager.lobby.add_player(2, "Guest", "5.6.7.8")
+	var teams: Array = NetworkManager._net_teams()
+	assert_eq(teams, [1], "server seat (team 0) must be excluded from match teams")
+	NetworkManager.leave()
+	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
+	assert_false(GameManager.is_dedicated_server)
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

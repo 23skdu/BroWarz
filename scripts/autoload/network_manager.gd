@@ -86,6 +86,9 @@ var _rtc_failed: bool = false
 var _rtc_promoted: bool = false
 # Manual (copy/paste) WebRTC signaling outbox: one JSON object per line.
 var _manual_outbox: Array[String] = []
+## Dedicated-server mode: expected connected humans before auto-start
+## (0 = wait for all-ready via the normal lobby flow).
+var _dedicated_expected: int = 0
 var _old_enet_peer: MultiplayerPeer = null
 
 func _ready() -> void:
@@ -94,6 +97,56 @@ func _ready() -> void:
 	multiplayer.connected_to_server.connect(_on_connected_to_server)
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	var dedicated: Dictionary = parse_dedicated_args(_combined_cmdline_args())
+	if bool(dedicated.get("enabled", false)):
+		call_deferred("start_dedicated_server", int(dedicated.get("port", DEFAULT_PORT)), int(dedicated.get("players", 0)))
+
+static func _combined_cmdline_args() -> Array:
+	var out: Array = []
+	out.append_array(OS.get_cmdline_args())
+	out.append_array(OS.get_cmdline_user_args())
+	return out
+
+## Parse `--dedicated [--port N] [--players N]` (both `--flag value` and
+## `--flag=value` forms). Pure: safe to call from tests with fake args.
+static func parse_dedicated_args(args: Array) -> Dictionary:
+	var result := {"enabled": false, "port": DEFAULT_PORT, "players": 0}
+	var i := 0
+	while i < args.size():
+		var arg := str(args[i])
+		if arg == "--dedicated":
+			result["enabled"] = true
+		elif arg.begins_with("--port="):
+			result["port"] = clampi(int(arg.substr(7)), 1, 65535)
+		elif arg == "--port" and i + 1 < args.size():
+			i += 1
+			result["port"] = clampi(int(str(args[i])), 1, 65535)
+		elif arg.begins_with("--players="):
+			result["players"] = clampi(int(arg.substr(10)), 0, NetSecurity.MAX_PLAYERS)
+		elif arg == "--players" and i + 1 < args.size():
+			i += 1
+			result["players"] = clampi(int(str(args[i])), 0, NetSecurity.MAX_PLAYERS)
+		i += 1
+	return result
+
+func is_dedicated_server() -> bool:
+	return is_instance_valid(GameManager) and bool(GameManager.is_dedicated_server)
+
+## Headless authority host: creates the lobby, marks itself ready, and
+## (with expected_players > 0) auto-starts once that many humans are
+## connected and ready. Holds no player seat in the staged match.
+func start_dedicated_server(port: int = DEFAULT_PORT, expected_players: int = 0) -> Error:
+	var err := host_game(port, "DEDICATED")
+	if err != OK:
+		return err
+	GameManager.is_dedicated_server = true
+	_dedicated_expected = clampi(expected_players, 0, NetSecurity.MAX_PLAYERS)
+	lobby.set_ready(1, true)
+	_schedule_sync()
+	print("[BroWarz] Dedicated server listening on port %d (auto-start at %d players)" % [
+		port, _dedicated_expected,
+	])
+	return OK
 
 # =====================================================================
 # Public API
@@ -154,6 +207,9 @@ func _teardown_peer() -> void:
 
 ## Tear down the session and reset all security state.
 func leave() -> void:
+	_dedicated_expected = 0
+	if is_instance_valid(GameManager):
+		GameManager.is_dedicated_server = false
 	_teardown_peer()
 	lobby.reset()
 	_inbound_seq.clear()
@@ -480,6 +536,16 @@ func _process(_delta: float) -> void:
 		_rtc_poll(now)
 
 func _host_watchdog(now: float) -> void:
+	if _dedicated_expected > 0 and int(lobby.phase) == int(LobbyState.Phase.LOBBY):
+		var connected: Array = lobby.connected_ids()
+		if connected.size() >= _dedicated_expected:
+			var all_ready := true
+			for pid in connected:
+				if not lobby.ready_of(int(pid)):
+					all_ready = false
+					break
+			if all_ready:
+				request_start()
 	for pid in _pending_hello.keys():
 		if now > float(_pending_hello[pid]):
 			_pending_hello.erase(pid)
@@ -902,6 +968,9 @@ func _net_teams() -> Array:
 		# The AI seat has no lobby player but must exist for victory scoring.
 		return [0, 1]
 	for pid in lobby.connected_ids():
+		# A dedicated server holds a lobby seat but no match team.
+		if is_dedicated_server() and int(pid) == _my_id():
+			continue
 		var t := lobby.team_of(pid)
 		if not teams.has(t):
 			teams.append(t)

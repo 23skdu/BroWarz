@@ -187,7 +187,7 @@ Common targets (see `make help`):
 
 ## Networking
 
-Peer-to-peer via Godot's HighLevelMultiplayerAPI (ENet on desktop, WebRTC on web) with deterministic lockstep command buffering and state checksums. See design doc §16.
+Peer-to-peer via Godot's HighLevelMultiplayerAPI (ENet on desktop, WebRTC on web) with host-stamped tick-scheduled commands and state checksums. A headless dedicated server can host without a player seat: `godot --headless -- --dedicated --port 7777 --players 2` (see [`docs/dedicated-server.md`](docs/dedicated-server.md)). See design doc §16.
 
 ## License
 

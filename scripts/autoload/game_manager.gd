@@ -34,6 +34,11 @@ var team_factions: Dictionary = {}
 var team_difficulties: Dictionary = {}
 var is_spectator: bool = false
 
+## Dedicated-server authority: this process hosts/relays the match but
+## holds no player seat (local_team stages as -1). Distinct from
+## is_spectator so relayed human commands still apply on the host.
+var is_dedicated_server: bool = false
+
 func faction_for_team(team: int) -> int:
 	var max_id := 7 if is_ai_team(team) else 3
 	if team_factions.has(team):
@@ -149,6 +154,7 @@ func start_single_player(difficulty: int = 1, map: MapData = null, p_faction: in
 	tutorial_mode = tutorial
 	campaign_mode = campaign_index >= 0
 	campaign_mission = campaign_index
+	is_dedicated_server = false
 	begin_net_session()
 	match_seed = 1337
 	match_mode = Mode.SINGLE_PLAYER
@@ -182,6 +188,7 @@ func start_spectator(
 	tutorial_mode = false
 	campaign_mode = false
 	campaign_mission = -1
+	is_dedicated_server = false
 	begin_net_session()
 	match_seed = 1337
 	match_mode = Mode.SPECTATOR
@@ -243,7 +250,7 @@ func stage_net_match(
 	teams = match_teams.duplicate()
 	if teams.is_empty():
 		teams = [0, 1]
-	local_team = clampi(team, 0, 7)
+	local_team = -1 if is_dedicated_server else clampi(team, 0, 7)
 	set_diplomacy_state(match_alliances, {}, teams)
 	ai_enabled = bool(match_ai_enabled)
 	ai_teams = []

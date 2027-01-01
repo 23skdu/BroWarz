@@ -96,7 +96,7 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **D8. WebRTC manual signaling:** `webrtc_manual` transport with copy/paste SDP/ICE exchange over the lobby UI (2-peer mesh), reusing the existing poll/promote/fallback path.
 - [x] **D9. Campaign mode:** 3-mission campaign (core module + menu entry + Next Mission flow + persisted progress).
 - [x] **D10. Mod loader:** validated JSON unit-stat overrides from `user://mods/*.json` applied at boot.
-- [ ] **D11. Dedicated server:** `--dedicated --port N` headless host that lobbies, auto-starts, and relays without holding a player seat.
+- [x] **D11. Dedicated server:** `--dedicated --port N` headless host that lobbies, auto-starts, and relays without holding a player seat.
 
 ## Deferred / future ideas
 
