@@ -2,6 +2,7 @@
 extends Node2D
 
 const MapEditorUIRef := preload("res://scripts/game/map_editor_ui.gd")
+const MapEditorFilesRef := preload("res://scripts/game/map_editor_files.gd")
 const CameraBoundsRef := preload("res://scripts/core/camera_bounds.gd")
 
 var map_data: MapData
@@ -515,349 +516,97 @@ func _refresh_image() -> void:
 	queue_redraw()
 
 func _refresh_saved_map_picker() -> void:
-	if not is_instance_valid(saved_map_picker):
-		return
-	var paths := MapSerializer.list_saved_maps()
-	saved_map_picker.clear()
-	saved_map_picker.add_item("Saved maps…")
-	for path in paths:
-		saved_map_picker.add_item(path.get_file())
-	saved_map_picker.set_item_metadata(0, "")
+	MapEditorFilesRef.refresh_saved_map_picker(self)
 
 func _refresh_recent_maps_picker() -> void:
-	if not is_instance_valid(recent_maps_picker):
-		return
-	var recents: Array = SettingsManager.recent_maps()
-	recent_maps_picker.clear()
-	recent_maps_picker.add_item("Recent maps…")
-	for item in recents:
-		var path := String(item)
-		recent_maps_picker.add_item(path.get_file())
-		recent_maps_picker.set_item_metadata(recent_maps_picker.item_count - 1, path)
+	MapEditorFilesRef.refresh_recent_maps_picker(self)
 
 func _record_recent_map(path: String) -> void:
-	SettingsManager.add_recent_map(path)
-	SettingsManager.save_settings()
-	_refresh_recent_maps_picker()
+	MapEditorFilesRef.record_recent_map(self, path)
 
 func _on_saved_map_selected(index: int) -> void:
-	if index <= 0 or not is_instance_valid(saved_map_picker):
-		return
-	var paths := MapSerializer.list_saved_maps()
-	if index > paths.size():
-		return
-	if is_instance_valid(map_path_edit):
-		map_path_edit.text = paths[index - 1]
-	_load_map()
+	MapEditorFilesRef.on_saved_map_selected(self, index)
 
 func _on_recent_map_selected(index: int) -> void:
-	if index <= 0 or not is_instance_valid(recent_maps_picker):
-		return
-	var path := String(recent_maps_picker.get_item_metadata(index))
-	if path.is_empty():
-		return
-	if is_instance_valid(map_path_edit):
-		map_path_edit.text = path
-	_load_map()
+	MapEditorFilesRef.on_recent_map_selected(self, index)
 
-## Show the discard-changes confirmation for `action` (see
-## _on_confirm_accepted). Returns true when the dialog was shown.
 func _confirm_discard(message: String, action: String) -> bool:
-	if not is_instance_valid(confirm_dialog):
-		return false
-	_pending_confirm_action = action
-	confirm_dialog.title = "Discard Unsaved Changes?"
-	confirm_dialog.dialog_text = message
-	confirm_dialog.popup_centered(Vector2i(460, 160))
-	return true
+	return MapEditorFilesRef.confirm_discard(self, message, action)
 
-## Dirty guard for actions that abandon the current map: shows the
-## confirmation and defers `continuation` until accepted.
 func _guard_discard(message: String, continuation: Callable) -> bool:
-	if not dirty:
-		return false
-	_pending_confirm_callable = continuation
-	return _confirm_discard(message, "callable")
+	return MapEditorFilesRef.guard_discard(self, message, continuation)
 
 func _request_main_menu() -> void:
-	if _guard_discard("You have unsaved map edits. Leave for the main menu and discard changes?", Callable(self, "_goto_main_menu")):
-		return
-	_goto_main_menu()
+	MapEditorFilesRef.request_main_menu(self)
 
 func _goto_main_menu() -> void:
-	SceneManager.goto_scene("res://scenes/main_menu.tscn")
+	MapEditorFilesRef.goto_main_menu(self)
 
 func _request_new_map() -> void:
-	if dirty and is_instance_valid(confirm_dialog):
-		_pending_confirm_action = "new"
-		confirm_dialog.title = "Discard Unsaved Changes?"
-		confirm_dialog.dialog_text = "You have unsaved map edits. Create a fresh blank map and discard changes?"
-		confirm_dialog.popup_centered(Vector2i(420, 150))
-		return
-	_create_new_map()
+	MapEditorFilesRef.request_new_map(self)
 
 func _create_new_map(new_w: int = -1, new_h: int = -1) -> void:
-	var w := new_w
-	var h := new_h
-	if w < 0:
-		w = int(round(float(width_spin.value))) if is_instance_valid(width_spin) else 128
-	if h < 0:
-		h = int(round(float(height_spin.value))) if is_instance_valid(height_spin) else 128
-	w = clampi(w, 16, 512)
-	h = clampi(h, 16, 512)
-	var fresh := MapData.new(w, h)
-	fresh.name = "Untitled Battlefield"
-	fresh.author = "Commander"
-	undo_stack.clear()
-	redo_stack.clear()
-	_apply_loaded_map(fresh, "Created new %dx%d blank map." % [w, h])
-	_refresh_undo_buttons()
+	MapEditorFilesRef.create_new_map(self, new_w, new_h)
 
 func _open_save_dialog() -> void:
-	if not is_instance_valid(file_dialog):
-		_save_map()
-		return
-	DirAccess.make_dir_recursive_absolute(MapSerializer.MAPS_DIR)
-	_file_dialog_mode = "save"
-	file_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
-	file_dialog.title = "Save BroWarz Map As…"
-	file_dialog.current_path = _map_path()
-	file_dialog.popup_centered(Vector2i(640, 440))
+	MapEditorFilesRef.open_save_dialog(self)
 
 func _open_load_dialog() -> void:
-	if _guard_discard("You have unsaved map edits. Open another map and discard changes?", Callable(self, "_do_open_load_dialog")):
-		return
-	_do_open_load_dialog()
+	MapEditorFilesRef.open_load_dialog(self)
 
 func _do_open_load_dialog() -> void:
-	if not is_instance_valid(file_dialog):
-		_load_map()
-		return
-	DirAccess.make_dir_recursive_absolute(MapSerializer.MAPS_DIR)
-	_file_dialog_mode = "load"
-	file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	file_dialog.title = "Open BroWarz Map…"
-	file_dialog.current_dir = MapSerializer.MAPS_DIR
-	file_dialog.popup_centered(Vector2i(640, 440))
+	MapEditorFilesRef.do_open_load_dialog(self)
 
 func _on_file_dialog_selected(path: String) -> void:
-	if _file_dialog_mode == "save":
-		var target := path if path.to_lower().ends_with(".bwm") else (path + ".bwm")
-		if FileAccess.file_exists(target) and is_instance_valid(confirm_dialog):
-			_pending_confirm_action = "overwrite"
-			_pending_save_path = target
-			confirm_dialog.title = "Overwrite Existing Map?"
-			confirm_dialog.dialog_text = "Overwrite '%s'?" % target.get_file()
-			confirm_dialog.popup_centered(Vector2i(400, 140))
-			return
-		if is_instance_valid(map_path_edit):
-			map_path_edit.text = target
-		_save_map()
-	else:
-		if is_instance_valid(map_path_edit):
-			map_path_edit.text = path
-		# Browse was already dirty-guarded; loading now is the confirmed path.
-		_do_load_map()
+	MapEditorFilesRef.on_file_dialog_selected(self, path)
 
 func _on_confirm_accepted() -> void:
-	var action := _pending_confirm_action
-	_pending_confirm_action = ""
-	if action == "callable" and _pending_confirm_callable.is_valid():
-		var continuation: Callable = _pending_confirm_callable
-		_pending_confirm_callable = Callable()
-		continuation.call()
-		return
-	if action == "main_menu":
-		_goto_main_menu()
-	elif action == "test_play":
-		_do_test_play()
-	elif action == "new":
-		_create_new_map()
-	elif action == "overwrite" and not _pending_save_path.is_empty():
-		if is_instance_valid(map_path_edit):
-			map_path_edit.text = _pending_save_path
-		_pending_save_path = ""
-		_save_map()
+	MapEditorFilesRef.on_confirm_accepted(self)
 
 func _default_map_path(map_name: String = "") -> String:
-	var title := map_name if not map_name.is_empty() else map_data.name
-	return "%s/%s.bwm" % [MapSerializer.MAPS_DIR, MapSerializer.sanitize_filename(title)]
+	return MapEditorFilesRef.default_map_path(self, map_name)
 
 func _map_path() -> String:
-	if is_instance_valid(map_path_edit):
-		var typed := map_path_edit.text.strip_edges()
-		if not typed.is_empty():
-			return typed
-	return _default_map_path()
+	return MapEditorFilesRef.map_path(self)
 
 func _sync_metadata() -> void:
-	var previous_name := map_data.name
-	if is_instance_valid(map_name_edit) and not map_name_edit.text.strip_edges().is_empty():
-		map_data.name = map_name_edit.text.strip_edges()
-	if is_instance_valid(author_edit) and not author_edit.text.strip_edges().is_empty():
-		map_data.author = author_edit.text.strip_edges()
-	if map_data.name != previous_name and is_instance_valid(map_path_edit):
-		if map_path_edit.text.strip_edges().is_empty() or map_path_edit.text.strip_edges() == _default_map_path(previous_name):
-			map_path_edit.text = _default_map_path()
+	MapEditorFilesRef.sync_metadata(self)
 
 func _apply_loaded_map(loaded: MapData, message: String, loaded_path: String = "") -> void:
-	map_data = loaded
-	GameManager.current_map = loaded
-	if is_instance_valid(map_name_edit):
-		map_name_edit.text = map_data.name
-	if is_instance_valid(author_edit):
-		author_edit.text = map_data.author
-	if is_instance_valid(map_path_edit):
-		map_path_edit.text = loaded_path if not loaded_path.is_empty() else _default_map_path()
-	_clear_dirty()
-	if is_instance_valid(width_spin):
-		width_spin.set_value_no_signal(float(map_data.width))
-	if is_instance_valid(height_spin):
-		height_spin.set_value_no_signal(float(map_data.height))
-	_center_camera_on_map()
-	_refresh_image()
-	_refresh_inspector()
-	_set_status(message, STATUS_OK)
+	MapEditorFilesRef.apply_loaded_map(self, loaded, message, loaded_path)
 
 func _save_map() -> void:
-	_sync_metadata()
-	var path := _map_path()
-	var result := MapSerializer.save_with_result(map_data, path)
-	if not bool(result.get("ok", false)):
-		_set_status("Save failed: %s" % str(result.get("reason", "unknown error")), STATUS_ERROR)
-		return
-	var saved_path := str(result.get("path", path))
-	if is_instance_valid(map_path_edit):
-		map_path_edit.text = saved_path
-	_clear_dirty()
-	_refresh_saved_map_picker()
-	_record_recent_map(saved_path)
-	_set_status("%s (quick-load map updated)." % str(result.get("reason", "Map saved.")), STATUS_OK)
+	MapEditorFilesRef.save_map(self)
 
 func _load_map() -> void:
-	if _guard_discard("You have unsaved map edits. Load a map from disk and discard changes?", Callable(self, "_do_load_map")):
-		return
-	_do_load_map()
+	MapEditorFilesRef.load_map(self)
 
 func _do_load_map() -> void:
-	_sync_metadata()
-	var path := _map_path()
-	var result := MapSerializer.load_with_result(path)
-	if not bool(result.get("ok", false)):
-		_set_status("Load failed: %s" % str(result.get("reason", "unknown error")), STATUS_ERROR)
-		return
-	var loaded: MapData = result.get("map", null) as MapData
-	if loaded == null:
-		_set_status("Load failed: map data could not be reconstructed.", STATUS_ERROR)
-		return
-	undo_stack.clear()
-	redo_stack.clear()
-	_apply_loaded_map(loaded, str(result.get("reason", "Map loaded.")), path)
-	_refresh_undo_buttons()
-	_record_recent_map(path)
-	if not bool(result.get("playable", false)):
-		_set_status("Loaded '%s', but it is not playable: %s" % [
-			loaded.name, str(result.get("playability_reason", "unknown issue")),
-		], STATUS_WARN)
+	MapEditorFilesRef.do_load_map(self)
 
 func _load_default_map() -> void:
-	if _guard_discard("You have unsaved map edits. Load the quick map and discard changes?", Callable(self, "_do_load_default_map")):
-		return
-	_do_load_default_map()
+	MapEditorFilesRef.load_default_map(self)
 
 func _do_load_default_map() -> void:
-	var result := MapSerializer.load_with_result("user://custom_map.bwm")
-	if not bool(result.get("ok", false)):
-		_set_status("Quick map unavailable: %s" % str(result.get("reason", "unknown error")), STATUS_ERROR)
-		return
-	undo_stack.clear()
-	redo_stack.clear()
-	_apply_loaded_map(result.get("map") as MapData, str(result.get("reason", "Quick map loaded.")), "user://custom_map.bwm")
-	_refresh_undo_buttons()
+	MapEditorFilesRef.do_load_default_map(self)
 
 func _export_share_code() -> void:
-	_sync_metadata()
-	var code := MapSerializer.to_share_code(map_data)
-	if code.is_empty():
-		_set_status("Could not generate a share code for this map.", STATUS_ERROR)
-		return
-	if is_instance_valid(share_code_edit):
-		share_code_edit.text = code
-	var copied := false
-	if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
-		DisplayServer.clipboard_set(code)
-		copied = true
-	_set_status("Share code generated (%d chars)%s." % [
-		code.length(), " and copied to clipboard" if copied else " (clipboard unavailable)",
-	], STATUS_OK if copied else STATUS_WARN)
+	MapEditorFilesRef.export_share_code(self)
 
 func _import_share_code() -> void:
-	if _guard_discard("You have unsaved map edits. Import a shared map and discard changes?", Callable(self, "_do_import_share_code")):
-		return
-	_do_import_share_code()
+	MapEditorFilesRef.import_share_code(self)
 
 func _do_import_share_code() -> void:
-	var code := ""
-	if is_instance_valid(share_code_edit) and not share_code_edit.text.strip_edges().is_empty():
-		code = share_code_edit.text.strip_edges()
-	elif DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
-		code = DisplayServer.clipboard_get().strip_edges()
-	var result := MapSerializer.from_share_code_detailed(code)
-	if not bool(result.get("ok", false)):
-		_set_status("Import failed: %s" % str(result.get("reason", "unknown error")), STATUS_ERROR)
-		return
-	var imported := result.get("map") as MapData
-	undo_stack.clear()
-	redo_stack.clear()
-	_apply_loaded_map(imported, "Imported shared map '%s'." % imported.name)
-	_refresh_undo_buttons()
-	var check: Dictionary = MapData.validate_map(imported)
-	if not bool(check.get("ok", false)):
-		_set_status("Imported '%s' is not playable: %s" % [
-			imported.name, String(check.get("reason", "unknown issue")),
-		], STATUS_WARN)
+	MapEditorFilesRef.do_import_share_code(self)
 
 func _validate_current_map() -> void:
-	_sync_metadata()
-	_refresh_inspector()
-	var res := MapData.validate_map(map_data)
-	var valid := bool(res["ok"])
-	var prefix := "VALID" if valid else "INVALID"
-	_set_status("%s: %s (Land: %d, Water: %d, Spawns: %d, Deposits: %d, Path: %s, Balance: %s)" % [
-		prefix, String(res["reason"]), int(res["land_tiles"]), int(res["water_tiles"]),
-		int(res["spawns"]), int(res["deposits"]),
-		"OK" if bool(res["connected"]) else "FAIL",
-		"OK" if bool(res["balanced"]) else "FAIL",
-	], STATUS_OK if valid else STATUS_ERROR)
+	MapEditorFilesRef.validate_current_map(self)
 
 func _test_play_map() -> void:
-	_sync_metadata()
-	var check: Dictionary = MapData.validate_map(map_data)
-	if not bool(check.get("ok", false)):
-		_set_status("Cannot test play: %s" % String(check.get("reason", "unknown issue")), STATUS_ERROR)
-		return
-	# Test-play saves to disk and leaves the editor: confirm discarding
-	# the in-editor dirty state first (the save is the derived-path copy).
-	if dirty and is_instance_valid(confirm_dialog):
-		_pending_confirm_action = "test_play"
-		confirm_dialog.title = "Leave Editor to Test Play?"
-		confirm_dialog.dialog_text = "You have unsaved map edits. Test-play will save a derived copy and leave the editor — continue?"
-		confirm_dialog.popup_centered(Vector2i(460, 160))
-		return
-	_do_test_play()
+	MapEditorFilesRef.test_play_map(self)
 
 func _do_test_play() -> void:
-	var result := MapSerializer.save_with_result(map_data, "", false)
-	if not bool(result.get("ok", false)):
-		_set_status("Cannot test play: %s" % str(result.get("reason", "unknown error")), STATUS_ERROR)
-		return
-	_clear_dirty()
-	GameManager.start_single_player(
-		GameManager.ai_difficulty, map_data,
-		clampi(GameManager.player_faction, 0, 3),
-		clampi(GameManager.ai_faction, 0, 7), 3,
-	)
-	SceneManager.goto_scene("res://scenes/game.tscn")
+	MapEditorFilesRef.do_test_play(self)
 
 func _draw() -> void:
 	# Optional tile grid overlay culled to the visible camera viewport
