@@ -77,6 +77,7 @@ This directory contains every runtime, tool, and verification script in the proj
 - `spawn_service.gd` — Match setup extracted from game.gd: economy init, starting bases, HQ tile resolution, entity spawns, placement search, deposit claiming.
 - `map_editor.gd` — Node2D editor for painting terrain, HQ spawns, and deposits, with validation, save/load/share-code, and test-play workflows.
 - `map_editor_ui.gd` — Editor UI construction (top bar, tool rail, inspector pane, dialogs) extracted from map_editor.gd.
+- `match_loader.gd` — Quicksave/load orchestration (save assembly, validation, snapshot replay, transient reset, saved-map install, deposit spawning) extracted from game.gd.
 - `unit.gd` — CharacterBody2D unit handling hex movement/orders, combat, animation, transports, cloaking, EMP, repair, and building capture.
 - `vfx_layer.gd` — Pooled hit-spark/smoke particles, weapon tracers, and explosion VFX state (extracted from game.gd; game aliases its arrays).
 - `vision_service.gd` — Per-team knowledge fogs, building vision, radar support, and fog-gated visibility queries (extracted from game.gd).

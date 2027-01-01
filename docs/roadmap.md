@@ -104,6 +104,7 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **F1. De-exempt unit_visual/ai:** detailed-unit painter extracted to `UnitVisualDetail` and doctrine tables to `AiDoctrine`; both files back under lint limits with exemptions removed.
 - [x] **F2. game.gd subsystem extractions:** VFX/particle layer, save-record helpers, and pure AI-turn computations extracted; HUD builder extraction.
 - [x] **F11. network_manager public-API diet:** parse/ICE/diagnostics/pure-flag/dedicated/expired-peer helpers moved to cores (27→20 publics; methods exemption dropped, file-lines exemption remains).
+- [x] **F14. MatchLoader extraction:** quicksave/quickload orchestration, transient reset, saved-map install and deposit spawning move out of game.gd (3887→3518 lines).
 - [x] **F13. SpawnService extraction:** economy init, starting bases, HQ resolution and entity spawns move out of game.gd (4162→3887 lines).
 - [x] **F12. VisionService extraction:** per-team fogs, building vision, radar support and visibility queries move out of game.gd (4319→4162 lines).
 - [x] **F10. De-exempt game_manager + unit:** fortification registry extracted to `FortRegistry` (GameManager 21→17 publics) and `trigger_eels` inlined (unit 21→20 publics); both lose exemptions.
