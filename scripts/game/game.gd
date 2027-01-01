@@ -1,3 +1,5 @@
+# gdlint: disable = max-file-lines, max-public-methods
+# Legacy god-object exemption (see gdlintrc).
 # scripts/game/game.gd
 extends Node2D
 

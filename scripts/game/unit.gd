@@ -1,3 +1,5 @@
+# gdlint: disable = max-file-lines, max-public-methods
+# Legacy god-object exemption (see gdlintrc).
 # scripts/game/unit.gd
 extends CharacterBody2D
 

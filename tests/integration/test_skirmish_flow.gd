@@ -1,3 +1,5 @@
+# gdlint: disable = max-public-methods
+# Legacy god-object exemption (see gdlintrc).
 # tests/integration/test_skirmish_flow.gd
 extends GutTest
 

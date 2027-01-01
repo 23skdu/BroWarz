@@ -1,3 +1,5 @@
+# gdlint: disable = max-file-lines
+# Legacy god-object exemption (see gdlintrc).
 # scripts/game/map_editor.gd
 extends Node2D
 

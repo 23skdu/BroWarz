@@ -1,3 +1,5 @@
+# gdlint: disable = max-public-methods
+# Legacy god-object exemption (see gdlintrc).
 # scripts/core/lobby_state.gd
 class_name LobbyState
 extends RefCounted

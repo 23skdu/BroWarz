@@ -18,11 +18,13 @@ class-name: ([A-Z][a-z0-9]*)+
 class-variable-name: _?[a-z][a-z0-9]*(_[a-z0-9]+)*
 comparison-with-itself: null
 constant-name: _?[A-Z][A-Z0-9]*(_[A-Z0-9]+)*
-# max-file-lines / max-public-methods are disabled: the legacy god-objects
-# (game.gd, network_manager.gd, unit_visual.gd, map_editor.gd, ai.gd and
-# the large GUT suites, whose test count alone exceeds the method cap)
-# are being split incrementally; every other rule is enforced in CI.
-disable: [class-definitions-order, unused-argument, max-file-lines, max-public-methods]
+# Structural rules (max-file-lines, max-public-methods) are enforced for
+# every file EXCEPT legacy god-objects carrying a top-of-file
+# "# gdlint: disable = max-file-lines, max-public-methods" comment
+# (game.gd, network_manager.gd, unit_visual.gd, map_editor.gd, ai.gd,
+# unit.gd, lobby_state.gd, game_manager.gd and the two large GUT suites).
+# New files get no exemption.
+disable: [class-definitions-order, unused-argument]
 duplicated-load: null
 enum-element-name: '[A-Z][A-Z0-9]*(_[A-Z0-9]+)*'
 enum-name: ([A-Z][a-z0-9]*)+

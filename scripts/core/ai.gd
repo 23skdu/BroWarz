@@ -1,3 +1,5 @@
+# gdlint: disable = max-file-lines
+# Legacy god-object exemption (see gdlintrc).
 # scripts/core/ai.gd
 class_name AI
 extends RefCounted

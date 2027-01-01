@@ -1,3 +1,5 @@
+# gdlint: disable = max-file-lines, max-public-methods
+# Legacy god-object exemption (see gdlintrc).
 # tests/integration/test_roadmap_wiring.gd
 extends GutTest
 

@@ -1,3 +1,5 @@
+# gdlint: disable = max-public-methods
+# Legacy god-object exemption (see gdlintrc).
 # scripts/autoload/game_manager.gd
 extends Node
 

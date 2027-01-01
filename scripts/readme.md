@@ -70,6 +70,7 @@ This directory contains every runtime, tool, and verification script in the proj
 ## UI (`scripts/ui/`)
 
 - `building_inspector.gd` — Dedicated bottom-left inspector panel for selected friendly buildings showing icon, HP, power, radar sweep, rally, live queue progress, unit training buttons, cancel, and demolish.
+- `chat_panel.gd` — Match Chat & Comms drawer (log, input, All/Team scope toggle, surrender button) emitting signals the game routes through the host pipeline.
 - `diplomacy_dialog.gd` — Views alliance state and sends host-authorized propose/cancel/accept/decline/break commands.
 - `lobby.gd` — P2P lobby UI showing players/settings and routing ready, start, settings, and leave actions through `NetworkManager`.
 - `lockstep_dialog.gd` — Live runtime UI hook for running multi-peer `Lockstep.run_soak_simulation()` checks and displaying P2P match checksum/desync status.

@@ -1,3 +1,5 @@
+# gdlint: disable = max-file-lines
+# Legacy god-object exemption (see gdlintrc).
 # scripts/core/unit_visual.gd
 class_name UnitVisual
 extends RefCounted
