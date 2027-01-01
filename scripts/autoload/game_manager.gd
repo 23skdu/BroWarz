@@ -1,6 +1,8 @@
 # scripts/autoload/game_manager.gd
 extends Node
 
+const ModLoaderRef := preload("res://scripts/core/mod_loader.gd")
+
 enum Mode { SINGLE_PLAYER, MULTIPLAYER, MAP_EDITOR, SPECTATOR }
 
 var current_map: MapData
@@ -126,8 +128,13 @@ func next_net_id() -> int:
 func advance_net_id_counter(minimum: int) -> void:
 	_net_id_counter = maxi(_net_id_counter, minimum)
 
+## Number of user mods (user://mods/*.json) applied at boot.
+var mods_loaded: int = 0
+
 func _ready() -> void:
 	registry.populate_defaults()
+	var mod_result: Dictionary = ModLoaderRef.load_mods(registry)
+	mods_loaded = int(mod_result.get("applied", 0))
 
 ## Guided tutorial match (menu "Tutorial Match"): the game scene shows
 ## step objectives while this is set. Cleared by any non-tutorial start.

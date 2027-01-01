@@ -88,6 +88,8 @@ func _ready():
 	var version_label := get_node_or_null("MenuPanel/Margin/VBox/VersionLabel") as Label
 	if version_label != null:
 		version_label.text = "v%s (%s)" % [VersionInfo.version(), VersionInfo.commit_sha()]
+		if GameManager.mods_loaded > 0:
+			version_label.text += " · %d modded unit(s)" % GameManager.mods_loaded
 
 func _build_custom_map_picker() -> void:
 	if not is_instance_valid(options_column):
