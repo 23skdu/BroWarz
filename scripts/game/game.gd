@@ -7,6 +7,7 @@ const UnitInspectorRef := preload("res://scripts/ui/unit_inspector.gd")
 const TutorialRef := preload("res://scripts/core/tutorial.gd")
 const CameraBoundsRef := preload("res://scripts/core/camera_bounds.gd")
 const CampaignRef := preload("res://scripts/core/campaign.gd")
+const ChatPanelRef := preload("res://scripts/ui/chat_panel.gd")
 const LockstepDialogRef := preload("res://scripts/ui/lockstep_dialog.gd")
 
 var map_data: MapData
@@ -86,12 +87,11 @@ var _smoke_spawn_timer: float = 0.0
 const PARTICLE_POOL_SIZE: int = 160
 var formation_style: int = Formation.Style.WEDGE
 var formation_btn: Button = null
-var chat_panel: Control = null
+var chat_panel: ChatPanelRef = null
 var chat_log: RichTextLabel = null
 var chat_input: LineEdit = null
 var chat_scope_btn: Button = null
 var chat_messages: Array[Dictionary] = []
-var chat_team_only: bool = false
 var surrender_votes: Dictionary = {} # team -> bool
 var match_stats: Dictionary = {} # team -> {units_trained, units_lost, buildings_built, buildings_lost, damage_dealt, resources_harvested}
 var _stats_recording: bool = false
@@ -246,7 +246,10 @@ func _exit_tree() -> void:
 	terrain_shader_mat = null
 	unit_lod_multimesh = null
 	formation_btn = null
-	chat_panel = null
+	if chat_panel != null and is_instance_valid(chat_panel):
+		if chat_panel.message_submitted.is_connected(_on_chat_submitted):
+			chat_panel.message_submitted.disconnect(_on_chat_submitted)
+		chat_panel = null
 	chat_log = null
 	chat_input = null
 	chat_scope_btn = null
@@ -738,63 +741,20 @@ func _build_pause_panel() -> void:
 	)
 
 func _build_chat_panel() -> void:
-	chat_panel = PanelContainer.new()
-	chat_panel.name = "ChatPanel"
-	chat_panel.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	chat_panel.offset_left = 18.0
-	chat_panel.offset_top = -232.0
-	chat_panel.offset_right = 418.0
-	chat_panel.offset_bottom = -18.0
-	chat_panel.visible = false
+	chat_panel = ChatPanelRef.new()
 	ui.add_child(chat_panel)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 6)
-	chat_panel.add_child(vbox)
-	var header := HBoxContainer.new()
-	vbox.add_child(header)
-	var lbl := Label.new()
-	lbl.text = "Match Chat & Comms"
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	header.add_child(lbl)
-	chat_scope_btn = _add_cmd_button(header, "Scope: All", func():
-		chat_team_only = not chat_team_only
-		if is_instance_valid(chat_scope_btn):
-			chat_scope_btn.text = "Scope: Team" if chat_team_only else "Scope: All"
-	)
-	_add_cmd_button(header, "Surrender", func():
-		submit_player_command({"type": "surrender", "action": "propose"})
-	)
-	_add_cmd_button(header, "×", func():
-		if is_instance_valid(chat_panel):
-			chat_panel.visible = false
-	)
-	chat_log = RichTextLabel.new()
-	chat_log.name = "ChatLog"
-	chat_log.custom_minimum_size = Vector2(380, 128)
-	chat_log.scroll_following = true
-	chat_log.bbcode_enabled = false
-	vbox.add_child(chat_log)
-	var row := HBoxContainer.new()
-	vbox.add_child(row)
-	chat_input = LineEdit.new()
-	chat_input.name = "ChatInput"
-	chat_input.placeholder_text = "Type tactical message and press Enter..."
-	chat_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	chat_input.text_submitted.connect(_on_chat_submitted)
-	row.add_child(chat_input)
-	_add_cmd_button(row, "Send", func():
-		if is_instance_valid(chat_input):
-			_on_chat_submitted(chat_input.text)
-	)
+	# Aliases keep historic game.chat_log/chat_input/chat_scope_btn refs valid.
+	chat_log = chat_panel.chat_log
+	chat_input = chat_panel.chat_input
+	chat_scope_btn = chat_panel.chat_scope_btn
+	chat_panel.message_submitted.connect(_on_chat_submitted)
+	chat_panel.surrender_requested.connect(func(): submit_player_command({"type": "surrender", "action": "propose"}))
 
 func toggle_chat_panel() -> void:
-	if not is_instance_valid(chat_panel):
-		return
-	chat_panel.visible = not chat_panel.visible
-	if chat_panel.visible and is_instance_valid(chat_input):
-		chat_input.grab_focus()
+	if is_instance_valid(chat_panel):
+		chat_panel.toggle()
 
-func _on_chat_submitted(raw_text: String) -> void:
+func _on_chat_submitted(raw_text: String, scope: String = "all") -> void:
 	var clean := NetSecurity.sanitize_chat(raw_text)
 	if is_instance_valid(chat_input):
 		chat_input.text = ""
@@ -803,7 +763,7 @@ func _on_chat_submitted(raw_text: String) -> void:
 	submit_player_command({
 		"type": "chat",
 		"text": clean,
-		"scope": "team" if chat_team_only else "all",
+		"scope": "team" if scope == "team" else "all",
 	})
 
 func _cycle_formation_style() -> void:
@@ -4918,6 +4878,24 @@ func _draw():
 
 	# All trees and shrubs are GPU-batched by `forest_multimesh` with a shaded canopy texture.
 
+	_draw_deposits(has_cull, view_rect, reduced)
+	_draw_scorch_marks(has_cull, view_rect)
+	_draw_sonar_buoys(has_cull, view_rect, reduced)
+	_draw_wildlife(has_cull, view_rect)
+	_draw_tracers(has_cull, view_rect, glow_tracers)
+	_draw_particles(has_cull, view_rect)
+	_draw_nuke_warnings(has_cull, view_rect, reduced)
+	_draw_vfx(has_cull, view_rect)
+
+	if drag_selecting:
+		var r := Rect2(drag_start, drag_current - drag_start).abs()
+		draw_rect(r, Color(0.2, 0.9, 0.3, 0.18), true)
+		draw_rect(r, Color(0.2, 0.95, 0.3, 0.9), false, 2.0)
+
+	_draw_clouds(has_cull, view_rect, draw_shadows)
+	_draw_placement_ghost()
+
+func _draw_deposits(has_cull: bool, view_rect: Rect2, reduced: bool) -> void:
 	# On-map finite resource deposits (distinct iconic glyphs per resource)
 	var pulse := 0.0 if reduced else sin(elapsed_time * 3.0) * 1.4
 	for rd in resource_deposits:
@@ -4949,6 +4927,7 @@ func _draw():
 				draw_circle(rpos + Vector2(-2.0, -2.0), 4.0, Color(0.55, 0.94, 0.42, 0.90))
 				draw_arc(rpos, 10.2, 0, TAU, 16, Color(0.62, 0.96, 0.52, 0.75), 1.4)
 
+func _draw_scorch_marks(has_cull: bool, view_rect: Rect2) -> void:
 	# Layered blast craters from blown-up units and buildings
 	for s in scorch_marks:
 		var spos: Vector2 = s["pos"]
@@ -4960,6 +4939,7 @@ func _draw():
 		draw_circle(spos, srad * 0.75, Color(0.05, 0.04, 0.04, salpha * 0.85))
 		draw_arc(spos, srad * 0.80, 0, TAU, 14, Color(0.22, 0.18, 0.14, salpha * 0.45), 1.2)
 
+func _draw_sonar_buoys(has_cull: bool, view_rect: Rect2, reduced: bool) -> void:
 	# Active sonar buoys: the deploying side sees the sweep; rivals do not.
 	for buoy in sonar_buoys:
 		var buoy_owner := int(buoy.get("owner_team", -1))
@@ -4982,6 +4962,7 @@ func _draw():
 			draw_arc(bpos, sweep_r, 0, TAU, 28, Color(bcol.r, bcol.g, bcol.b, (1.0 - sweep_r / maxf(1.0, brad)) * 0.35), 1.4)
 		draw_circle(bpos, 5.0, Color(bcol.r, bcol.g, bcol.b, 0.55 + life * 0.45))
 
+func _draw_wildlife(has_cull: bool, view_rect: Rect2) -> void:
 	# Ambient non-combatant wildlife (Deer, Dolphins, Squid, Birds)
 	for cr in wildlife_herd:
 		var wpos: Vector2 = cr["pos"]
@@ -4989,6 +4970,7 @@ func _draw():
 			continue
 		_draw_wildlife_critter(cr)
 
+func _draw_tracers(has_cull: bool, view_rect: Rect2, glow_tracers: bool) -> void:
 	# Weapon projectile tracers & dual-core glow sparks
 	for tracer in active_tracers:
 		var from_p: Vector2 = tracer["from"]
@@ -5010,6 +4992,7 @@ func _draw():
 			draw_line(tail, head, tcol, tw)
 			draw_circle(head, tw * 1.0, Color(1.0, 0.98, 0.85, 0.95))
 
+func _draw_particles(has_cull: bool, view_rect: Rect2) -> void:
 	# Pooled hit sparks & rising damage smoke puffs
 	for p in particle_pool:
 		if not bool(p["active"]):
@@ -5022,6 +5005,7 @@ func _draw():
 		var psz := float(p["size"]) * (1.0 + (1.0 - pfrac) * 0.65 if String(p["kind"]) == "smoke" else pfrac)
 		draw_circle(ppos, maxf(0.8, psz), Color(pcol.r, pcol.g, pcol.b, pcol.a * pfrac))
 
+func _draw_nuke_warnings(has_cull: bool, view_rect: Rect2, reduced: bool) -> void:
 	# Nuclear launch early-warning target reticles & countdown arcs
 	for nk in pending_nukes:
 		var npos: Vector2 = nk["pos"]
@@ -5038,6 +5022,7 @@ func _draw():
 		draw_line(npos + Vector2(0, -24), npos + Vector2(0, 24), Color(1.0, 0.3, 0.2, 0.9), 2.0)
 		draw_string(ThemeDB.fallback_font, npos + Vector2(-32, -26), "NUKE %.1fs" % nrem, HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(1.0, 0.92, 0.35, 1.0))
 
+func _draw_vfx(has_cull: bool, view_rect: Rect2) -> void:
 	# Explosions, Orbital Laser Beams, and Nuclear Mushrooms
 	for v in active_vfx:
 		var pos: Vector2 = v["pos"]
@@ -5063,11 +5048,7 @@ func _draw():
 				draw_circle(pos, rad * sin(prog * PI), Color(1.0, 0.45, 0.1, 0.72 * (1.0 - prog)))
 				draw_circle(pos, rad * 0.52 * sin(prog * PI), Color(1.0, 0.95, 0.7, 0.85 * (1.0 - prog)))
 
-	if drag_selecting:
-		var r := Rect2(drag_start, drag_current - drag_start).abs()
-		draw_rect(r, Color(0.2, 0.9, 0.3, 0.18), true)
-		draw_rect(r, Color(0.2, 0.95, 0.3, 0.9), false, 2.0)
-
+func _draw_clouds(has_cull: bool, view_rect: Rect2, draw_shadows: bool) -> void:
 	# Drifting cloud formations (affecting only aerial units). Weather in
 	# unexplored territory must not reveal the map through the fog overlay.
 	var weather_known := not GameManager.fog_enabled or fog == null
@@ -5092,6 +5073,7 @@ func _draw():
 		draw_circle(cpos + Vector2(rad * 0.36, -rad * 0.10), rad * 0.58, Color(0.96, 0.98, 1.0, calpha * 0.92))
 		draw_circle(cpos + Vector2(-rad * 0.12, -rad * 0.24), rad * 0.50, Color(1.0, 1.0, 1.0, calpha * 0.96))
 
+func _draw_placement_ghost() -> void:
 	# Interactive placement ghost & tactical cursor/pings
 	if not pending_build_id.is_empty() and map_data != null:
 		var mpos := _world_mouse_pos(get_viewport().get_mouse_position())

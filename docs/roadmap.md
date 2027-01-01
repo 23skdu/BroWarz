@@ -97,7 +97,7 @@ Each deferred item below gets an independently committable step keeping `make ch
 - [x] **D9. Campaign mode:** 3-mission campaign (core module + menu entry + Next Mission flow + persisted progress).
 - [x] **D10. Mod loader:** validated JSON unit-stat overrides from `user://mods/*.json` applied at boot.
 - [x] **E1. Determinism completion:** multiplayer pause is UI-only (never freezes the local sim), client tick origin aligns to the host begin-match moment (`tick_offset` applied at attach), and Settings/Research dialogs process while paused.
-- [ ] **E2. God-file extraction:** chat panel extracted to `scripts/ui/chat_panel.gd`, `_draw` split into section helpers, dedicated `test_network_manager.gd` unit coverage.
+- [x] **E2. God-file extraction:** chat panel extracted to `scripts/ui/chat_panel.gd`, `_draw` split into section helpers, dedicated `test_network_manager.gd` unit coverage.
 - [ ] **E3. Lint ratchet:** per-file structural-rule ignores for legacy god-objects so `max-file-lines`/`max-public-methods` re-enable for all other files.
 - [ ] **E4. Pure manual WebRTC bootstrap:** snapshot-carrying manual offer/answer exchange that promotes to WebRTC without any ENet connection.
 
