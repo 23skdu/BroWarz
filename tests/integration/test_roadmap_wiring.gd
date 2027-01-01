@@ -911,6 +911,32 @@ func test_tier3_building_requires_trained_adv_engineerbot():
 		"target_x": site.x, "target_y": site.y,
 	}))
 
+func test_targeted_attack_focus_fire_and_stop_clears_hold():
+	var game := _new_game()
+	var hq: Node2D = game._find_team_hq(0)
+	var shooter: Node2D = game._spawn_unit_by_id("mbt", hq.global_position + Vector2(80, 0), 0)
+	var enemy: Node2D = game._spawn_unit_by_id("riflebot", hq.global_position + Vector2(200, 0), 1)
+	assert_true(game.apply_command({
+		"type": "attack", "team": 0, "unit_ids": [shooter.net_id],
+		"target_x": enemy.global_position.x, "target_y": enemy.global_position.y,
+	}))
+	assert_eq(shooter.focus_target, enemy)
+	var atk_cmd := Command.from_dict(game.replay_log.commands[game.replay_log.command_count() - 1])
+	assert_eq(atk_cmd.type, Command.Type.ATTACK)
+	assert_eq(String(game._command_to_dict(atk_cmd)["type"]), "attack")
+	# A plain move order supersedes focus fire.
+	var dest: Vector2 = hq.global_position + Vector2(120, 80)
+	assert_true(game.apply_command({
+		"type": "move", "team": 0, "unit_ids": [shooter.net_id],
+		"target_x": dest.x, "target_y": dest.y, "attack_move": false,
+	}))
+	assert_null(shooter.focus_target)
+	# Hold then Stop: stop must clear the hold stance it replaces.
+	assert_true(game.apply_command({"type": "hold", "team": 0, "unit_ids": [shooter.net_id]}))
+	assert_true(bool(shooter.hold_position))
+	assert_true(game.apply_command({"type": "stop", "team": 0, "unit_ids": [shooter.net_id]}))
+	assert_false(bool(shooter.hold_position))
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]

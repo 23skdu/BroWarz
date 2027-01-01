@@ -20,7 +20,7 @@ const ALLOWED_COMMAND_TYPES: Array[String] = [
 	"move", "hold", "stop", "patrol", "guard", "train", "build", "fortify",
 	"tech", "laser", "nuke", "embark", "disembark",
 	"capture", "demolish", "diplomacy", "sonar_buoy", "chat", "surrender",
-	"rally", "cancel_queue", "ping",
+	"rally", "cancel_queue", "ping", "attack",
 ]
 const ALLOWED_TRANSPORTS: Array[String] = ["enet", "webrtc"]
 const ALLOWED_CHAT_SCOPES: Array[String] = ["all", "team"]
@@ -339,7 +339,7 @@ static func sanitize_command(raw: Variant) -> Dictionary:
 				var tech_id = d.get("id", null)
 				if tech_id is String and _is_id(tech_id as String):
 					out["id"] = tech_id
-		"capture":
+		"capture", "attack":
 			var ids := _sanitize_ids(d.get("unit_ids", null))
 			if ids.is_empty():
 				return {}

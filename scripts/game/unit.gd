@@ -27,6 +27,7 @@ var attack_cooldown: float = 0.8
 var emp_timer: float = 0.0
 var cloak_timer: float = 0.0
 var focus_target: Node2D = null
+var _focus_repath_timer: float = 0.0
 var cargo: Array = [] # Array of Unit nodes currently embarked inside this transport
 var embarked_in: Node2D = null
 
@@ -383,7 +384,29 @@ func _physics_process(delta):
 		move_to(guard_anchor, true, false)
 
 	if has_target:
-		if attack_move:
+		if focus_target != null:
+			if not is_instance_valid(focus_target) or ("is_exploding" in focus_target and focus_target.is_exploding):
+				focus_target = null
+				has_target = false
+				velocity = Vector2.ZERO
+				_update_anim_state()
+				queue_redraw()
+				return
+			var focus_dist: float = global_position.distance_to(focus_target.global_position)
+			var focus_range: float = float(stats.range_px) if stats else 200.0
+			if focus_dist <= focus_range:
+				velocity = Vector2.ZERO
+				_perform_attack(focus_target)
+				_update_anim_state()
+				queue_redraw()
+				return
+			# Pursue the specific target, repathing on a throttle rather
+			# than every physics frame.
+			_focus_repath_timer -= delta
+			if _focus_repath_timer <= 0.0:
+				_focus_repath_timer = 0.5
+				move_to(focus_target.global_position, true, false, false)
+		elif attack_move:
 			var enemy = _nearest_enemy_in_range()
 			if enemy != null:
 				velocity = Vector2.ZERO
@@ -703,13 +726,15 @@ func _nearest_enemy() -> Node2D:
 			best_chase = b
 	return best_in_range if best_in_range != null else best_chase
 
-func move_to(pos: Vector2, is_attack_move: bool = false, clear_orders: bool = true) -> void:
+func move_to(pos: Vector2, is_attack_move: bool = false, clear_orders: bool = true, clear_focus: bool = true) -> void:
 	if is_exploding:
 		return
 	if clear_orders:
 		patrol_active = false
 		patrol_points.clear()
 		guard_active = false
+	if clear_focus:
+		focus_target = null
 	has_target = true
 	attack_move = is_attack_move
 	hold_position = false
@@ -720,6 +745,15 @@ func move_to(pos: Vector2, is_attack_move: bool = false, clear_orders: bool = tr
 		target_pos = hex_path[0]
 	else:
 		target_pos = hex_grid.hex_to_world(hex_grid.world_to_hex(goal))
+
+## Focus fire: chase one specific enemy unit/building until it dies or a
+## new explicit order supersedes this one.
+func attack_specific(target: Node2D) -> void:
+	if is_exploding or target == null or not is_instance_valid(target):
+		return
+	focus_target = target
+	_focus_repath_timer = 0.0
+	move_to(target.global_position, true, false, false)
 
 func patrol_to(destination: Vector2) -> void:
 	if is_exploding:
@@ -782,6 +816,7 @@ func _build_hex_path(goal_world: Vector2) -> void:
 func stop_command() -> void:
 	has_target = false
 	attack_move = false
+	hold_position = false
 	patrol_active = false
 	patrol_points.clear()
 	guard_active = false

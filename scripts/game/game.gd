@@ -958,7 +958,7 @@ func _on_minimap_camera(world_pos: Vector2) -> void:
 		camera.position = _clamp_camera(world_pos)
 
 func _on_minimap_order(world_pos: Vector2) -> void:
-	_issue_move_order(world_pos, Input.is_key_pressed(KEY_A))
+	_issue_move_order(world_pos, Input.is_key_pressed(int(SettingsManager.hotkey("cmd_attack_move"))))
 
 func _on_minimap_ping(world_pos: Vector2) -> void:
 	# Pings travel the host pipeline like every other order so all peers
@@ -1346,7 +1346,25 @@ func _unhandled_input(event):
 					"rally_x": world_pos.x, "rally_y": world_pos.y,
 				})
 			else:
-				_issue_move_order(world_pos, Input.is_key_pressed(KEY_A))
+				# Right-click on a visible enemy is a targeted attack;
+				# anywhere else it is a (formation) move. The attack-move
+				# modifier is the remappable cmd_attack_move hotkey, not a
+				# hardcoded key that collides with camera-left.
+				var clicked_enemy = _unit_at(world_pos)
+				var is_enemy_click := clicked_enemy != null and int(clicked_enemy.team) != GameManager.local_team \
+					and not GameManager.is_allied(GameManager.local_team, int(clicked_enemy.team))
+				if not is_enemy_click:
+					var clicked_bld := _building_at(world_pos)
+					is_enemy_click = clicked_bld != null and int(clicked_bld.team) != GameManager.local_team \
+						and not GameManager.is_allied(GameManager.local_team, int(clicked_bld.team))
+				var sel_ids := _selected_unit_ids()
+				if is_enemy_click and not sel_ids.is_empty():
+					submit_player_command({
+						"type": "attack", "unit_ids": sel_ids,
+						"target_x": world_pos.x, "target_y": world_pos.y,
+					})
+				else:
+					_issue_move_order(world_pos, Input.is_key_pressed(int(SettingsManager.hotkey("cmd_attack_move"))))
 	elif event is InputEventMouseMotion and drag_selecting:
 		drag_current = _world_mouse_pos(event.position)
 		queue_redraw()
@@ -1775,6 +1793,28 @@ func apply_command(cmd: Dictionary, internal: bool = false) -> bool:
 			ok = true
 		"tech":
 			ok = _research_node(team, String(cmd.get("id", "")))
+		"attack":
+			# Focus fire on the specific enemy at the target point (unit
+			# first, then building); if it already moved/died, fall back
+			# to an attack-move onto the point so the order is not lost.
+			var a_pos := _cmd_world_target(cmd)
+			var a_units := _command_units(team, cmd)
+			var a_target: Node2D = null
+			if a_pos != Vector2.INF:
+				var clicked_unit = _unit_at(a_pos)
+				if clicked_unit != null and not GameManager.is_allied(team, int(clicked_unit.team)):
+					a_target = clicked_unit
+				else:
+					var clicked_bld := _building_at(a_pos)
+					if clicked_bld != null and not GameManager.is_allied(team, int(clicked_bld.team)):
+						a_target = clicked_bld
+			if not a_units.is_empty():
+				for u in a_units:
+					if a_target != null and u.has_method("attack_specific"):
+						u.attack_specific(a_target)
+					else:
+						u.move_to(a_pos, true)
+				ok = true
 		"capture":
 			ok = _capture_with_workers(team, _command_units(team, cmd), _cmd_world_target(cmd))
 		"demolish":
@@ -1848,6 +1888,7 @@ func _record_replay_command(cmd: Dictionary, ctype: String, team: int) -> void:
 		"hold": c.type = Command.Type.HOLD
 		"stop": c.type = Command.Type.STOP
 		"tech": c.type = Command.Type.TECH
+		"attack": c.type = Command.Type.ATTACK
 		"capture": c.type = Command.Type.CAPTURE
 		"demolish": c.type = Command.Type.DEMOLISH
 		"laser": c.type = Command.Type.ORBITAL
@@ -2290,7 +2331,9 @@ func _command_to_dict(c: Command) -> Dictionary:
 		Command.Type.MOVE:
 			d["type"] = "move"
 			d["attack_move"] = false
-		Command.Type.ATTACK, Command.Type.ATTACK_MOVE:
+		Command.Type.ATTACK:
+			d["type"] = "attack"
+		Command.Type.ATTACK_MOVE:
 			d["type"] = "move"
 			d["attack_move"] = true
 		Command.Type.PATROL: d["type"] = "patrol"

@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS := {
 	"hotkey_camera_down": KEY_S,
 	"hotkey_camera_left": KEY_A,
 	"hotkey_camera_right": KEY_D,
+	"hotkey_cmd_attack_move": KEY_A,
 	"hotkey_cmd_hold": KEY_H,
 	"hotkey_cmd_stop": KEY_Z,
 	"hotkey_cmd_patrol": KEY_Y,
@@ -45,7 +46,7 @@ const DEFAULT_SETTINGS := {
 
 const HOTKEY_ACTIONS := [
 	"camera_up", "camera_down", "camera_left", "camera_right",
-	"cmd_hold", "cmd_stop", "cmd_patrol", "cmd_guard", "cmd_formation",
+	"cmd_attack_move", "cmd_hold", "cmd_stop", "cmd_patrol", "cmd_guard", "cmd_formation",
 	"cmd_embark", "cmd_disembark", "cmd_capture", "cmd_sonar_buoy",
 	"cmd_tech", "cmd_research", "cmd_laser", "cmd_nuke",
 	"build_extractor", "build_turret", "build_power",

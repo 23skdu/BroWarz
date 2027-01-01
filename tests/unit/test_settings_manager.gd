@@ -70,6 +70,10 @@ func test_settings_dialog_builds_and_frees():
 
 func test_command_hotkeys_recent_maps_and_webrtc_ice_urls():
 	assert_eq(int(SettingsManager.hotkey("cmd_patrol")), KEY_Y)
+	assert_eq(int(SettingsManager.hotkey("cmd_attack_move")), KEY_A)
+	SettingsManager.bind_hotkey("cmd_attack_move", KEY_T)
+	assert_eq(int(SettingsManager.hotkey("cmd_attack_move")), KEY_T)
+	SettingsManager.bind_hotkey("cmd_attack_move", KEY_A)
 	assert_eq(int(SettingsManager.hotkey("cmd_guard")), KEY_J)
 	assert_eq(int(SettingsManager.hotkey("build_extractor")), KEY_B)
 	SettingsManager.bind_hotkey("cmd_patrol", KEY_O)
