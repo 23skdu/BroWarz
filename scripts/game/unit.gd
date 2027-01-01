@@ -424,6 +424,12 @@ func _physics_process(delta):
 			var spd := effective_speed()
 			var terrain_mult := _terrain_speed_multiplier()
 			velocity = dir.normalized() * spd * terrain_mult
+			# Soft separation: blend a push away from crowding neighbours
+			# into the steering velocity so stacked units fan out instead
+			# of tracing the exact same path points.
+			var sep := _separation_vector()
+			if sep != Vector2.ZERO:
+				velocity = (velocity + sep * spd * 0.6).limit_length(spd * terrain_mult)
 			facing_angle = lerp_angle(facing_angle, velocity.angle(), minf(1.0, delta * 14.0))
 			if fire_anim_timer <= 0.0:
 				turret_angle = lerp_angle(turret_angle, facing_angle, minf(1.0, delta * 10.0))
@@ -454,6 +460,34 @@ func _physics_process(delta):
 	if _needs_redraw():
 		_mark_drawn()
 		queue_redraw()
+
+## Push-away vector from nearby units (magnitude ~0..1 per overlapping
+## neighbour within 20px). Uses the game's spatial grid when available;
+## falls back to a group scan for isolated/test contexts. Coincident
+## units split along a deterministic angle from their net_ids.
+func _separation_vector() -> Vector2:
+	var root := _game_root()
+	var neighbors: Array = []
+	if root != null and root.has_method("units_near"):
+		neighbors = root.units_near(global_position, 24.0)
+	else:
+		for u in get_tree().get_nodes_in_group("units"):
+			if u != self and global_position.distance_to(u.global_position) <= 24.0:
+				neighbors.append(u)
+	var push := Vector2.ZERO
+	for n in neighbors:
+		if n == self or not is_instance_valid(n) or ("is_exploding" in n and n.is_exploding):
+			continue
+		var delta: Vector2 = global_position - n.global_position
+		var dist := delta.length()
+		if dist > 20.0:
+			continue
+		if dist > 0.01:
+			push += delta.normalized() * ((20.0 - dist) / 20.0)
+		else:
+			var angle := deg_to_rad(float((int(net_id) * 31 + int(n.get("net_id")) * 17) % 360))
+			push += Vector2(cos(angle), sin(angle))
+	return push
 
 func _update_anim_state() -> void:
 	var next_state := UnitVisual.select_state(is_exploding, fire_anim_timer, hit_flash_timer, velocity.length_squared())

@@ -1327,6 +1327,25 @@ func test_unreachable_move_order_is_cancelled_not_beelined():
 	assert_false(bool(unit.has_target), "unreachable orders cancel instead of beelining")
 	assert_true(unit.hex_path.is_empty())
 
+func test_unit_separation_pushes_crowded_units_apart():
+	var game := _new_game()
+	var a: Node2D = game._spawn_unit_by_id("riflebot", Vector2(600, 600), 0)
+	var b: Node2D = game._spawn_unit_by_id("riflebot", Vector2(610, 600), 0)
+	game._rebuild_spatial_grid()
+	var push_a: Vector2 = a._separation_vector()
+	assert_gt(push_a.length(), 0.05)
+	assert_lt(push_a.x, 0.0, "left unit must be pushed left, away from its neighbour")
+	var push_b: Vector2 = b._separation_vector()
+	assert_gt(push_b.x, 0.0, "right unit must be pushed right")
+	# Coincident units still split deterministically instead of sticking.
+	b.global_position = a.global_position
+	game._rebuild_spatial_grid()
+	assert_gt(a._separation_vector().length(), 0.05)
+	# Distant units feel no push.
+	b.global_position = Vector2(900, 900)
+	game._rebuild_spatial_grid()
+	assert_almost_eq(a._separation_vector().length(), 0.0, 0.001)
+
 func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]
