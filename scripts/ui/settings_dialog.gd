@@ -22,6 +22,8 @@ const QUALITY_LABELS := ["Low (Max FPS)", "Medium", "High (Best Visuals)"]
 var _status: Label
 
 func _ready() -> void:
+	# Settings must stay usable while the pause panel has the tree paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	title = "Settings — Audio, Accessibility & Controls"
 	get_ok_button().text = "Save & Close"
 	var outer_scroll := ScrollContainer.new()

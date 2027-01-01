@@ -7,6 +7,10 @@ extends AcceptDialog
 
 signal research_selected(node_id: String)
 
+func _ready() -> void:
+	# Research must stay usable while the pause panel has the tree paused.
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
 var _tech_tree: VBoxContainer = null
 
 func populate(unlocked: Array, wallet: Dictionary, has_lab: bool = false) -> void:

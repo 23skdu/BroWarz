@@ -208,6 +208,8 @@ func _teardown_peer() -> void:
 ## Tear down the session and reset all security state.
 func leave() -> void:
 	_dedicated_expected = 0
+	_tick_sync_pending = false
+	_begin_received_ms = -1.0
 	if is_instance_valid(GameManager):
 		GameManager.is_dedicated_server = false
 	_teardown_peer()
@@ -306,6 +308,13 @@ func broadcast_hash(value: int, tick: int = -1) -> void:
 ## Bind/unbind the active game scene as the command sink.
 func attach_game(node: Node) -> void:
 	game_node = node
+	if node != null and _tick_sync_pending and _begin_received_ms >= 0.0 and "tick_offset" in node:
+		# Align the client tick origin to the host's begin-match moment:
+		# at attach, _match_tick() == ticks since begin receipt.
+		var since_begin_s: float = (_now() - _begin_received_ms) / 1000.0
+		var local_elapsed: float = float(node.get("elapsed_time")) if "elapsed_time" in node else 0.0
+		node.set("tick_offset", since_begin_s - local_elapsed)
+		_tick_sync_pending = false
 	if node != null:
 		for cmd in _pending_cmds:
 			if node.has_method("enqueue_scheduled_command"):
@@ -806,10 +815,18 @@ func _srv_cmd_rejected() -> void:
 	# Local sim diverged from the host's verdict; resync comes via hash check.
 	return
 
+## Set when the host's begin-match RPC arrives; attach_game then aligns
+## the game scene's tick_offset to the host clock origin (receipt time)
+## instead of the client's own scene-load time.
+var _tick_sync_pending: bool = false
+var _begin_received_ms: float = -1.0
+
 @rpc("authority", "call_remote", "reliable")
 func _srv_begin_match() -> void:
 	if not _from_server():
 		return
+	_begin_received_ms = _now()
+	_tick_sync_pending = true
 	_enter_match()
 
 @rpc("authority", "call_remote", "reliable")

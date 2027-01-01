@@ -937,8 +937,14 @@ func _on_bark_subtitle(text: String) -> void:
 
 ## Deterministic snapshot checksum for live P2P desync detection and the
 ## in-game Lockstep Verification dialog.
+## Seconds added to local elapsed_time so _match_tick tracks the
+## host's clock origin (set by NetworkManager at match start; the
+## host begins its clock at its own scene load, clients align theirs
+## to the begin-match receipt instead of their scene-load time).
+var tick_offset: float = 0.0
+
 func _match_tick() -> int:
-	return int(elapsed_time * 20.0)
+	return int((elapsed_time + tick_offset) * 20.0)
 
 ## Deterministic eel-hazard roll: integer hash of (net_id, tick60).
 ## Pure function of stable inputs — no global RNG, no frame-rate skew.
@@ -1089,11 +1095,22 @@ func _clamp_camera(pos: Vector2) -> Vector2:
 		return pos
 	return CameraBoundsRef.clamp_position(pos, _map_world_size(), get_viewport_rect().size, camera.zoom.x)
 
+## True in a networked match (live peer or staged MP context). Pause
+## must never freeze the local simulation there: peers keep playing,
+## elapsed/hash ticks diverge, and scheduled commands misfire.
+func _in_network_match() -> bool:
+	return NetworkManager.is_network_match() or GameManager.match_mode == GameManager.Mode.MULTIPLAYER
+
 func toggle_pause() -> void:
 	if pause_panel == null:
 		return
 	pause_panel.visible = not pause_panel.visible
-	get_tree().paused = pause_panel.visible
+	if _in_network_match():
+		get_tree().paused = false
+		if pause_panel.visible and is_instance_valid(status_label):
+			status_label.text = "Multiplayer pause is local only — the match continues"
+	else:
+		get_tree().paused = pause_panel.visible
 	pending_build_id = ""
 	pending_target_action = ""
 
@@ -3449,6 +3466,7 @@ func _reset_match_transients() -> void:
 	nuke_cooldowns.clear()
 	_hash_by_tick.clear()
 	_pending_scheduled.clear()
+	tick_offset = 0.0
 	tutorial_flags.clear()
 	economy_timer = 0.0
 	ai_timer = 0.0

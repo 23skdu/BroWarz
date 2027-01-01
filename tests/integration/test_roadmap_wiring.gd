@@ -1550,7 +1550,42 @@ func test_dedicated_server_args_and_seatless_staging():
 	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
 	assert_false(GameManager.is_dedicated_server)
 
-func test_extractor_bonus_matches_deposit_type_and_revokes_on_depletion():
+func test_multiplayer_pause_is_local_only_and_tick_offset_aligns():
+	var game := _new_game()
+	# In a staged MP context the pause panel shows but the tree (and thus
+	# the simulation on this peer) must NOT freeze.
+	GameManager.match_mode = GameManager.Mode.MULTIPLAYER
+	game.toggle_pause()
+	assert_true(game.pause_panel.visible)
+	assert_false(get_tree().paused, "MP pause must be UI-only")
+	game.toggle_pause()
+	assert_false(game.pause_panel.visible)
+	GameManager.start_single_player(AI.Difficulty.NORMAL, null, 0, 1, 2)
+	# Single-player pause still freezes the tree.
+	var game2: Node2D = GAME_SCENE.instantiate()
+	add_child_autofree(game2)
+	NetworkManager.attach_game(null)
+	game2.toggle_pause()
+	assert_true(get_tree().paused, "SP pause must freeze the tree")
+	game2.toggle_pause()
+	assert_false(get_tree().paused)
+	# Tick-origin alignment: begin received 2s ago -> attach sets offset
+	# so _match_tick counts from the begin moment, not scene load.
+	NetworkManager._begin_received_ms = NetworkManager._now() - 1000.0
+	NetworkManager._tick_sync_pending = true
+	NetworkManager.attach_game(game2)
+	assert_gt(game2._match_tick(), 10)
+	assert_lte(game2._match_tick(), 30)
+	NetworkManager.leave()
+	# Dialogs opened over the pause panel must keep processing.
+	var settings := SettingsDialog.new()
+	add_child_autofree(settings)
+	assert_eq(settings.process_mode, Node.PROCESS_MODE_ALWAYS)
+	var research := ResearchDialog.new()
+	add_child_autofree(research)
+	assert_eq(research.process_mode, Node.PROCESS_MODE_ALWAYS)
+
+func test_extractor_bonus_matches_deposit_type_and_revokes_on_deletion():
 	var game := _new_game()
 	var rd: Dictionary = game.resource_deposits[0]
 	var dep: ResourceDeposit = rd["deposit"]
